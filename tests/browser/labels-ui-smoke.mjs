@@ -73,6 +73,12 @@ async function main() {
       assert.equal(result.first.row[2], 'Принтер');
       assert.equal(result.first.row[3], 'HP LaserJet');
       assert.equal(result.first.row[4], 'SN123');
+      assert.equal(result.first.diagnosticSummaryVisible, true);
+      assert.equal(result.first.diagnosticOnly, true);
+      assert.equal(result.first.diagnosticTitle, 'Диагностика текущей сессии:');
+      assert.match(result.first.diagnosticText, /Диагностика Basic/);
+      assert.match(result.first.diagnosticText, /csv_import|labels_generated/);
+      assert.doesNotMatch(result.first.diagnosticText, /Обнаружены ошибки|INV-RU-001|SN123|HP LaserJet/);
       assert.equal(result.legacy.generateEnabled, true);
       assert.equal(result.legacy.row[2], 'Рабочая станция');
       assert.equal(result.missing.generateDisabled, true);
@@ -248,7 +254,11 @@ function uiScenarioExpression() {
       labelVisible: labelBox.width > 0 && labelBox.height > 0,
       qrVisible: qrBox.width > 0 && qrBox.height > 0,
       qrSrc: qr.getAttribute('src') || '',
-      row: rowText()
+      row: rowText(),
+      diagnosticSummaryVisible: byId('validationSummary').classList.contains('show'),
+      diagnosticOnly: byId('validationSummary').classList.contains('diagnostic-only'),
+      diagnosticTitle: byId('validationSummaryTitle').textContent,
+      diagnosticText: byId('validationErrors').textContent
     };
 
     clearAll();

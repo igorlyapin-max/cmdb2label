@@ -81,6 +81,7 @@ function createDiagnosticUiSandbox() {
   const script = [
     constantsStart >= 0 ? html.slice(constantsStart, constantsEnd) : '',
     extractFunction(html, 'getDebugLevel'),
+    extractFunction(html, 'getDiagnosticSourceType'),
     extractFunction(html, 'resolveDevicesThroughBackend'),
     extractFunction(html, 'buildResolveStatusText')
   ].join('\n');
@@ -108,6 +109,102 @@ function createDiagnosticUiSandbox() {
     }
   };
   vm.runInNewContext(`${script}\nglobalThis.resolveDevicesThroughBackend = resolveDevicesThroughBackend;\nglobalThis.getDebugLevel = getDebugLevel;\nglobalThis.buildResolveStatusText = buildResolveStatusText;`, sandbox, { filename: 'cmdb2label-diagnostic-ui.vm.js' });
+  return sandbox;
+}
+
+function createDiagnosticTrailSandbox() {
+  const script = [
+    'const MAX_DIAGNOSTIC_MESSAGES = 60;',
+    'let validationErrors = [];',
+    'let diagnosticMessages = [];',
+    'let deviceList = [];',
+    'let resolving = false;',
+    extractFunction(html, 'getDebugLevel'),
+    extractFunction(html, 'sanitizeDiagnosticText'),
+    extractFunction(html, 'sanitizeDiagnosticValue'),
+    extractFunction(html, 'sanitizeDiagnosticDetails'),
+    extractFunction(html, 'formatDiagnosticValue'),
+    extractFunction(html, 'formatDiagnosticMessage'),
+    extractFunction(html, 'renderValidationErrors'),
+    extractFunction(html, 'clearDiagnosticMessages'),
+    extractFunction(html, 'updateActionState'),
+    extractFunction(html, 'setValidationErrors'),
+    extractFunction(html, 'diag'),
+    'globalThis.diag = diag;',
+    'globalThis.sanitizeDiagnosticDetails = sanitizeDiagnosticDetails;',
+    'globalThis.formatDiagnosticMessage = formatDiagnosticMessage;',
+    'globalThis.setValidationErrors = setValidationErrors;',
+    'globalThis.clearDiagnosticMessages = clearDiagnosticMessages;',
+    'globalThis.setDeviceListForTest = () => { deviceList = [{}]; resolving = false; };'
+  ].join('\n');
+  const storage = new Map();
+  const summary = {
+    visible: false,
+    classes: new Set(),
+    classList: {
+      add: (name) => {
+        summary.classes.add(name);
+        if (name === 'show') summary.visible = true;
+      },
+      remove: (name) => {
+        summary.classes.delete(name);
+        if (name === 'show') summary.visible = false;
+      },
+      contains: (name) => summary.classes.has(name),
+      toggle: (name, force) => {
+        const enabled = force === undefined ? !summary.classes.has(name) : Boolean(force);
+        if (enabled) summary.classes.add(name);
+        else summary.classes.delete(name);
+        if (name === 'show') summary.visible = enabled;
+        return enabled;
+      }
+    },
+    title: ''
+  };
+  const title = {
+    set textContent(value) {
+      summary.title = value;
+    },
+    get textContent() {
+      return summary.title;
+    }
+  };
+  const list = {
+    items: [],
+    set innerHTML(value) {
+      this.items = [];
+    },
+    appendChild: (item) => list.items.push(item.textContent)
+  };
+  const btnGenerate = { disabled: true };
+  const btnPrint = { disabled: false };
+  const sandbox = {
+    console: { info: () => {} },
+    sessionStorage: {
+      getItem: (key) => storage.has(key) ? storage.get(key) : null,
+      setItem: (key, value) => storage.set(key, String(value)),
+      removeItem: (key) => storage.delete(key)
+    },
+    document: {
+      createElement: () => ({ textContent: '' }),
+      getElementById: (id) => ({
+        validationSummary: summary,
+        validationSummaryTitle: title,
+        validationErrors: list,
+        btnGenerate,
+        btnPrint
+      }[id] || null)
+    },
+    getRendered: () => ({
+      visible: summary.visible,
+      diagnosticOnly: summary.classList.contains('diagnostic-only'),
+      title: summary.title,
+      items: list.items.slice(),
+      btnGenerate,
+      btnPrint
+    })
+  };
+  vm.runInNewContext(script, sandbox, { filename: 'cmdb2label-diagnostic-trail.vm.js' });
   return sandbox;
 }
 
@@ -149,6 +246,62 @@ test('diagnostic resolve error preserves backend request id', async () => {
       return true;
     }
   );
+});
+
+test('diagnostic trail follows off basic verbose selector and does not block actions', () => {
+  const sandbox = createDiagnosticTrailSandbox();
+
+  sandbox.diag('Basic', 'csv_import', { rows: 1 });
+  assert.deepEqual(sandbox.getRendered().items, []);
+
+  sandbox.sessionStorage.setItem('cmdb2labelDebug', 'Basic');
+  sandbox.setDeviceListForTest();
+  sandbox.setValidationErrors([]);
+  sandbox.diag('Basic', 'csv_import', { rows: 1, validRows: 1 });
+  sandbox.diag('Verbose', 'csv_row_valid', { row: 2, valueLengths: { inv: 7, sn: 5 } });
+  let rendered = sandbox.getRendered();
+  assert.equal(rendered.visible, true);
+  assert.equal(rendered.diagnosticOnly, true);
+  assert.equal(rendered.title, 'Диагностика текущей сессии:');
+  assert.equal(rendered.items.length, 1);
+  assert.match(rendered.items[0], /Диагностика Basic: csv_import/);
+  assert.equal(rendered.btnGenerate.disabled, false);
+
+  sandbox.sessionStorage.setItem('cmdb2labelDebug', 'Verbose');
+  sandbox.diag('Verbose', 'csv_row_valid', { row: 2, valueLengths: { inv: 7, sn: 5 } });
+  rendered = sandbox.getRendered();
+  assert.equal(rendered.items.length, 2);
+  assert.match(rendered.items[1], /Диагностика Verbose: csv_row_valid/);
+  assert.doesNotMatch(rendered.items.join('\n'), /SN-SECRET|INV-RU-001/);
+
+  sandbox.sessionStorage.removeItem('cmdb2labelDebug');
+  sandbox.clearDiagnosticMessages();
+  assert.deepEqual(sandbox.getRendered().items, []);
+});
+
+test('diagnostic trail redacts sensitive fields and keeps safe counters', () => {
+  const sandbox = createDiagnosticTrailSandbox();
+  const details = sandbox.sanitizeDiagnosticDetails({
+    sn: 'SN-SECRET-001',
+    inv: 'INV-SECRET-001',
+    model: 'HPE Aruba IAP-207',
+    type: 'ТД WiFi',
+    token: 'token-secret',
+    csrf: 'csrf-secret',
+    source: 'customer-secret.csv',
+    rows: 2,
+    validRows: 1,
+    missingFields: ['sn', 'inv'],
+    valueLengths: { inv: 14, sn: 13 }
+  });
+  const message = sandbox.formatDiagnosticMessage('csv_import', details);
+  const serialized = JSON.stringify(details) + message;
+
+  assert.equal(details.rows, 2);
+  assert.equal(details.validRows, 1);
+  assert.deepEqual(details.missingFields, ['sn', 'inv']);
+  assert.deepEqual(JSON.parse(JSON.stringify(details.valueLengths)), { inv: '14', sn: '13' });
+  assert.doesNotMatch(serialized, /SN-SECRET|INV-SECRET|HPE Aruba|ТД WiFi|token-secret|csrf-secret|customer-secret/);
 });
 
 test('manual input prefers explicit inventory number over Code in CMDBuild dumps', () => {

@@ -113,6 +113,9 @@
         .validation-summary h4 { color: var(--error); margin: 0 0 8px 0; font-size: 14px; }
         .validation-summary ul { margin: 0; padding-left: 20px; color: var(--error); font-size: 13px; }
         .validation-summary li { margin-bottom: 4px; }
+        .validation-summary.diagnostic-only { background: #eff6ff; border-color: #bfdbfe; }
+        .validation-summary.diagnostic-only h4,
+        .validation-summary.diagnostic-only ul { color: #1d4ed8; }
         .csv-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0 16px; }
         .status-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; font-size: 12px; color: #475569; }
         .status-pill { display: inline-flex; align-items: center; min-height: 24px; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 999px; background: #f8fafc; }
@@ -245,7 +248,7 @@
     <h2>🏷️ Генератор этикеток (6x3 см)</h2>
 
     <div id="validationSummary" class="validation-summary">
-        <h4>⚠️ Обнаружены ошибки в данных:</h4>
+        <h4 id="validationSummaryTitle">⚠️ Обнаружены ошибки в данных:</h4>
         <ul id="validationErrors"></ul>
     </div>
 
@@ -433,6 +436,7 @@ const HEADER_ALIAS_PRIORITY = {
     }
 };
 const API_BASE = '/cmdbuild/custom-api/labels';
+const MAX_DIAGNOSTIC_MESSAGES = 60;
 const QR_VERSION_SPECS = [
     { version: 1, size: 21, dataCodewords: 19, ecCodewords: 7, blocks: [19], alignment: [] },
     { version: 2, size: 25, dataCodewords: 34, ecCodewords: 10, blocks: [34], alignment: [6, 18] },
@@ -451,6 +455,7 @@ const RS_DIVISOR_CACHE = {};
 
 let deviceList = [];
 let validationErrors = [];
+let diagnosticMessages = [];
 let qrImagesLoaded = 0;
 let totalQrImages = 0;
 let csvImportTimer = null;
@@ -482,7 +487,8 @@ function initializeDiagnosticsControl() {
         const value = select.value === 'Basic' || select.value === 'Verbose' ? select.value : '';
         if (value) sessionStorage.setItem('cmdb2labelDebug', value);
         else sessionStorage.removeItem('cmdb2labelDebug');
-        diag('Basic', 'diagnostic_mode_changed', { mode: value || 'off' });
+        clearDiagnosticMessages();
+        console.info('[cmdb2label]', 'diagnostic_mode_changed', { mode: value || 'off' });
     });
 }
 
@@ -533,7 +539,7 @@ function handleCsvFileChange(e) {
     };
     reader.onerror = () => {
         setValidationErrors([{ row: 'CSV-файл', field: 'Файл', message: 'Не удалось прочитать файл' }]);
-        diag('Basic', 'csv_file_read_failed', { source: file.name || 'CSV-файл' });
+        diag('Basic', 'csv_file_read_failed', { source: 'file' });
     };
     reader.readAsArrayBuffer(file);
 }
@@ -562,13 +568,14 @@ async function importCsvText(rawText, sourceName) {
     let delimiterInfo;
 
     resetGeneratedLabels();
+    clearDiagnosticMessages();
 
     if (!text.trim()) {
         deviceList = [];
         updateDeviceList();
         setResolving(false, 'Обогащение: ожидание данных', '');
         setValidationErrors([]);
-        diag('Basic', 'csv_import', { source: sourceName, rows: 0, validRows: 0, errorRows: 0 });
+        diag('Basic', 'csv_import', { source: getDiagnosticSourceType(sourceName), rows: 0, validRows: 0, errorRows: 0 });
         return;
     }
 
@@ -580,7 +587,7 @@ async function importCsvText(rawText, sourceName) {
         updateDeviceList();
         setResolving(false, 'Обогащение: ожидание данных', 'warn');
         setValidationErrors([{ row: 'CSV', field: 'Формат', message: err.message }]);
-        diag('Basic', 'csv_import_failed', { source: sourceName, reason: 'parse_error' });
+        diag('Basic', 'csv_import_failed', { source: getDiagnosticSourceType(sourceName), reason: 'parse_error' });
         return;
     }
 
@@ -589,13 +596,19 @@ async function importCsvText(rawText, sourceName) {
         updateDeviceList();
         setResolving(false, 'Обогащение: ожидание данных', 'warn');
         setValidationErrors([{ row: 'CSV', field: 'Заголовок', message: 'Не найдена строка заголовков' }]);
-        diag('Basic', 'csv_import_failed', { source: sourceName, reason: 'missing_header' });
+        diag('Basic', 'csv_import_failed', { source: getDiagnosticSourceType(sourceName), reason: 'missing_header' });
         return;
     }
 
     rows[0][0] = stripBom(rows[0][0] || '');
     const singleColumn = isSingleColumnCsv(rows);
     const headerResult = singleColumn ? mapSingleColumnCsv(rows) : mapCsvHeaders(rows[0]);
+    diag('Basic', 'csv_headers_mapped', {
+        delimiter: delimiterInfo.label,
+        singleColumnMode: singleColumn ? 'yes' : 'no',
+        headerMapping: headerResult.mapping || {},
+        missingFields: headerResult.errors.map(error => error.field)
+    });
     errors.push(...headerResult.errors);
 
     const importedDevices = [];
@@ -637,7 +650,7 @@ async function importCsvText(rawText, sourceName) {
         diagnosticContext: buildImportDiagnosticContext(sourceName, delimiterInfo, headerResult, rows, importedDevices, errors)
     });
     diag('Basic', 'csv_import', {
-        source: sourceName,
+        source: getDiagnosticSourceType(sourceName),
         delimiter: delimiterInfo.label,
         rows: Math.max(rows.length - 1, 0),
         validRows: importedDevices.length,
@@ -647,7 +660,7 @@ async function importCsvText(rawText, sourceName) {
 
 function buildImportDiagnosticContext(sourceName, delimiterInfo, headerResult, rows, devices, errors) {
     return {
-        source: sourceName,
+        source: getDiagnosticSourceType(sourceName),
         delimiter: delimiterInfo && delimiterInfo.label ? delimiterInfo.label : '',
         singleColumnMode: headerResult && headerResult.mapping ? headerResult.mapping.__singleColumnMode || '' : '',
         rowCount: Array.isArray(rows) ? Math.max(rows.length - 1, 0) : 0,
@@ -655,6 +668,15 @@ function buildImportDiagnosticContext(sourceName, delimiterInfo, headerResult, r
         missingFields: summarizeMissingFields(errors),
         headerMapping: summarizeHeaderMapping(headerResult && headerResult.mapping)
     };
+}
+
+function getDiagnosticSourceType(sourceName) {
+    const value = String(sourceName || '').trim().toLowerCase();
+    if (!value) return 'unknown';
+    if (value.includes('свобод')) return 'manual';
+    if (value.includes('авто')) return 'auto';
+    if (value.includes('встав') || value.includes('textarea')) return 'textarea';
+    return 'file';
 }
 
 function summarizeHeaderMapping(mapping) {
@@ -1014,11 +1036,21 @@ async function applyResolvedDevices(drafts, options) {
 
     if (devices.length && !errors.length && devices.some(deviceNeedsResolve)) {
         setResolving(true, 'Обогащение: запрос к CMDBuild', 'warn');
+        diag('Basic', 'resolve_started', {
+            inputCount: devices.length,
+            missingFields: localRequiredErrors(devices).map(error => error.field)
+        });
         try {
             const resolved = await resolveDevicesThroughBackend(devices, sourceName, diagnosticContext);
             if (!isCurrentDeviceStateRevision(operationRevision)) return;
             devices = resolved.devices.map(normalizeDevice);
             errors = errors.concat(resolved.errors || []);
+            diag('Basic', 'resolve_finished', {
+                requestId: resolved.requestId,
+                outputCount: devices.length,
+                errorCount: errors.length,
+                cmdbuildRestCalls: resolved.meta && resolved.meta.cmdbuildRestCalls
+            });
             setResolving(false, buildResolveStatusText(`Обогащение: ${devices.length} строк`, resolved.requestId), errors.length ? 'warn' : 'ok');
         } catch (error) {
             if (!isCurrentDeviceStateRevision(operationRevision)) return;
@@ -1028,10 +1060,21 @@ async function applyResolvedDevices(drafts, options) {
                 message: `Не удалось дозапросить данные: ${error.message}`
             });
             errors.push(...localRequiredErrors(devices));
+            diag('Basic', 'resolve_failed', {
+                requestId: error.requestId,
+                reason: error.message,
+                missingFields: localRequiredErrors(devices).map(item => item.field)
+            });
             setResolving(false, buildResolveStatusText('Обогащение: недоступно', error.requestId), 'error');
         }
     } else {
         errors.push(...localRequiredErrors(devices));
+        if (errors.length) {
+            diag('Basic', 'local_validation_failed', {
+                errorCount: errors.length,
+                missingFields: errors.map(error => error.field)
+            });
+        }
         setResolving(false, devices.length ? `Обогащение: ${devices.length} строк` : 'Обогащение: ожидание данных', errors.length ? 'warn' : 'ok');
     }
 
@@ -1085,7 +1128,7 @@ async function resolveDevicesThroughBackend(devices, sourceName, diagnosticConte
         throw error;
     }
     payload.requestId = requestId;
-    if (diagnosticMode) diag('Basic', 'resolve_request_id', { requestId, source: sourceName });
+    if (diagnosticMode) diag('Basic', 'resolve_request_id', { requestId, source: getDiagnosticSourceType(sourceName) });
     return payload;
 }
 
@@ -1238,20 +1281,36 @@ function clearValidationErrors() {
     setValidationErrors([]);
 }
 
+function clearDiagnosticMessages() {
+    diagnosticMessages = [];
+    renderValidationErrors();
+}
+
 function renderValidationErrors() {
     const summary = document.getElementById('validationSummary');
+    const title = document.getElementById('validationSummaryTitle');
     const list = document.getElementById('validationErrors');
     list.innerHTML = '';
 
-    if (!validationErrors.length) {
+    if (!validationErrors.length && !diagnosticMessages.length) {
         summary.classList.remove('show');
+        summary.classList.remove('diagnostic-only');
         return;
     }
+
+    const diagnosticOnly = !validationErrors.length && diagnosticMessages.length > 0;
+    if (title) title.textContent = diagnosticOnly ? 'Диагностика текущей сессии:' : '⚠️ Обнаружены ошибки в данных:';
+    summary.classList.toggle('diagnostic-only', diagnosticOnly);
 
     validationErrors.forEach(error => {
         const li = document.createElement('li');
         const rowLabel = typeof error.row === 'number' ? `Строка ${error.row}` : error.row;
         li.textContent = `${rowLabel}: ${error.field} - ${error.message}`;
+        list.appendChild(li);
+    });
+    diagnosticMessages.forEach(message => {
+        const li = document.createElement('li');
+        li.textContent = `Диагностика ${message.level}: ${message.text}`;
         list.appendChild(li);
     });
     summary.classList.add('show');
@@ -1519,6 +1578,7 @@ function clearAll() {
     setResolving(false, 'Обогащение: ожидание данных', '');
     clearFieldStates();
     clearValidationErrors();
+    clearDiagnosticMessages();
     resetGeneratedLabels();
     updateDeviceList();
     qrImagesLoaded = 0;
@@ -1539,12 +1599,90 @@ function diag(level, eventName, details) {
     const debugLevel = getDebugLevel();
     if (!debugLevel) return;
     if (debugLevel === 'Basic' && level !== 'Basic') return;
-    console.info('[cmdb2label]', eventName, details || {});
+    const safeDetails = sanitizeDiagnosticDetails(details || {});
+    console.info('[cmdb2label]', eventName, safeDetails);
+    diagnosticMessages.push({
+        level,
+        text: formatDiagnosticMessage(eventName, safeDetails)
+    });
+    if (diagnosticMessages.length > MAX_DIAGNOSTIC_MESSAGES) {
+        diagnosticMessages = diagnosticMessages.slice(-MAX_DIAGNOSTIC_MESSAGES);
+    }
+    renderValidationErrors();
 }
 
 function getDebugLevel() {
     const value = sessionStorage.getItem('cmdb2labelDebug');
     return value === 'Basic' || value === 'Verbose' ? value : '';
+}
+
+function sanitizeDiagnosticDetails(details) {
+    const allowed = new Set([
+        'cmdbuildRestCalls',
+        'delimiter',
+        'errorCount',
+        'errorRows',
+        'fields',
+        'headerMapping',
+        'inputCount',
+        'missingFields',
+        'mode',
+        'outputCount',
+        'reason',
+        'requestId',
+        'row',
+        'rowCount',
+        'rows',
+        'singleColumnMode',
+        'validDeviceCount',
+        'validRows',
+        'valueLengths'
+    ]);
+    const result = {};
+    Object.entries(details || {}).forEach(([key, value]) => {
+        if (!allowed.has(key)) return;
+        result[key] = sanitizeDiagnosticValue(value);
+    });
+    return result;
+}
+
+function sanitizeDiagnosticValue(value) {
+    if (value === null || value === undefined || value === '') return '';
+    if (typeof value === 'number') return Number.isFinite(value) ? value : '';
+    if (typeof value === 'boolean') return value;
+    if (Array.isArray(value)) {
+        return value.slice(0, 16).map(item => sanitizeDiagnosticValue(item)).filter(item => item !== '');
+    }
+    if (typeof value === 'object') {
+        const entries = Object.entries(value).slice(0, 16).map(([key, item]) => [
+            sanitizeDiagnosticText(key, 40),
+            sanitizeDiagnosticText(item, 80)
+        ]).filter(([key]) => key);
+        return Object.fromEntries(entries);
+    }
+    return sanitizeDiagnosticText(value, 120);
+}
+
+function sanitizeDiagnosticText(value, maxLength) {
+    return String(value || '')
+        .replace(/[\r\n<>]/g, '')
+        .trim()
+        .slice(0, maxLength);
+}
+
+function formatDiagnosticMessage(eventName, details) {
+    const parts = Object.entries(details || {})
+        .filter(([, value]) => value !== '' && !(Array.isArray(value) && !value.length))
+        .map(([key, value]) => `${key}=${formatDiagnosticValue(value)}`);
+    return parts.length ? `${eventName}: ${parts.join('; ')}` : eventName;
+}
+
+function formatDiagnosticValue(value) {
+    if (Array.isArray(value)) return value.join(',');
+    if (value && typeof value === 'object') {
+        return Object.entries(value).map(([key, item]) => `${key}->${item}`).join(',');
+    }
+    return String(value);
 }
 
 function createQrSvgDataUri(text) {

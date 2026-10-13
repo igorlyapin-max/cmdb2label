@@ -84,6 +84,14 @@ Endpoint требует живую CMDBuild session cookie и возвращае
 CMDBuild session cookie и валидным `X-CMDB2Label-CSRF`; итоговый уровень всегда
 ограничивается `CMDB_LABELS_SESSION_DIAGNOSTIC_MAX_LEVEL`.
 
+При выбранном `Basic` или `Verbose` UI также дублирует безопасный diagnostic
+trail рядом с блоком проверки данных. Если ошибок в данных нет, блок получает
+нейтральный заголовок `Диагностика текущей сессии`; если ошибки есть,
+диагностические строки добавляются в тот же список после ошибок. Эти строки
+помечены префиксом `Диагностика`, не блокируют генерацию этикеток сами по себе
+и не заменяют backend logs. Используйте их как быструю подсказку на экране, а
+окончательную корреляцию выполняйте по `requestId` в structured backend logs.
+
 Даже в `Verbose` не логируются raw значения CSV/copy-paste, инвентарные номера,
 серийные номера, модель, тип, cookies, auth headers, CSRF token и raw CMDBuild
 card payloads. В логи попадают только counts, mapped headers, logical fields,

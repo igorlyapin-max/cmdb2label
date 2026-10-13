@@ -289,7 +289,7 @@ test('resolveDrafts emits request-scoped diagnostic logs without raw lookup valu
     diagnosticMode: 'Verbose',
     sessionDiagnosticMaxLevel: 'Verbose',
     diagnosticContext: {
-      source: 'Вставка CSV',
+      source: 'customer-CNDDJSTGFT-7700010000160724.csv',
       delimiter: 'single-column',
       singleColumnMode: 'sn',
       rowCount: 1,
@@ -306,7 +306,7 @@ test('resolveDrafts emits request-scoped diagnostic logs without raw lookup valu
   assert.ok(events.some((event) => event.event === 'diagnostic.labels.lookup_derive'));
   const serialized = JSON.stringify(events);
   assert.match(serialized, /req-diagnostic-1/);
-  assert.doesNotMatch(serialized, /CNDDJSTGFT|7700010000160724|HPE Aruba IAP-207/);
+  assert.doesNotMatch(serialized, /CNDDJSTGFT|7700010000160724|HPE Aruba IAP-207|customer-CNDDJSTGFT/);
 });
 
 test('filterClassesByRoot keeps root and descendant classes only', () => {

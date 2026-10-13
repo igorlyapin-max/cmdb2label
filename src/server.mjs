@@ -2232,6 +2232,15 @@ function sanitizeDiagnosticModeHeader(value) {
   return mode === 'Basic' || mode === 'Verbose' ? mode : '';
 }
 
+function sanitizeDiagnosticSourceType(value) {
+  const source = cleanValue(value).trim().toLowerCase();
+  if (['textarea', 'file', 'manual', 'auto'].includes(source)) return source;
+  if (source.includes('свобод')) return 'manual';
+  if (source.includes('авто')) return 'auto';
+  if (source.includes('встав') || source.includes('textarea')) return 'textarea';
+  return 'unknown';
+}
+
 function boundedDiagnosticNumber(value, max) {
   const number = Number(value);
   if (!Number.isFinite(number) || number < 0) return 0;
@@ -2243,7 +2252,7 @@ function sanitizeDiagnosticContext(value = {}) {
   const headerMapping = value.headerMapping && typeof value.headerMapping === 'object' ? value.headerMapping : {};
   const missingFields = Array.isArray(value.missingFields) ? value.missingFields : [];
   return {
-    source: sanitizeDiagnosticParam(value.source, 80),
+    source: sanitizeDiagnosticSourceType(value.source),
     delimiter: sanitizeDiagnosticParam(value.delimiter, 40),
     singleColumnMode: sanitizeDiagnosticParam(value.singleColumnMode, 40),
     rowCount: boundedDiagnosticNumber(value.rowCount, 100000),
