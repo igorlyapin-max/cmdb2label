@@ -561,6 +561,62 @@ components:
               type: integer
             cmdbuildRestCalls:
               type: integer
+            diagnosticSummary:
+              type: object
+              description: >
+                Безопасная сводка session diagnostics для текущего `/resolve`,
+                возвращается только когда включен diagnostic mode. Не содержит
+                значения SN, инвентарных номеров, модели, типа или payload карточек.
+              properties:
+                catalog:
+                  type: object
+                  properties:
+                    rootPath:
+                      type: string
+                      maxLength: 256
+                    rootName:
+                      type: string
+                      maxLength: 128
+                    rootConfigured:
+                      type: boolean
+                    rootFound:
+                      type: boolean
+                    listedClasses:
+                      type: integer
+                    activeReadableClasses:
+                      type: integer
+                    rootFilteredClasses:
+                      type: integer
+                    searchableClasses:
+                      type: integer
+                    searchClasses:
+                      type: integer
+                    maxClasses:
+                      type: integer
+                    maxSearchClasses:
+                      type: integer
+                    truncatedByMaxClasses:
+                      type: boolean
+                    truncatedByMaxSearchClasses:
+                      type: boolean
+                    noSearchableReason:
+                      type: string
+                      enum: ["", root_subtree_empty, no_inv_sn_attributes]
+                limit:
+                  type: object
+                  description: >
+                    Безопасная сводка нарушения REST budget CMDBuild для текущего
+                    `/resolve`; не содержит query values или payload карточек.
+                  properties:
+                    limitName:
+                      type: string
+                      enum: [CMDB_LABELS_MAX_REST_CALLS]
+                    limit:
+                      type: integer
+                    restCalls:
+                      type: integer
+                    exceeded:
+                      type: boolean
     BuildIdentity:
       type: object
       required: [version, buildVersion, revision, sourceState, buildMode, runtimeArtifact]

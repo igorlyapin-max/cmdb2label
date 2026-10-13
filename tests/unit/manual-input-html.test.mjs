@@ -87,6 +87,7 @@ function createDiagnosticUiSandbox() {
   ].join('\n');
   const calls = [];
   const storage = new Map();
+  const diagnostics = [];
   const sandbox = {
     calls,
     sessionStorage: {
@@ -95,7 +96,7 @@ function createDiagnosticUiSandbox() {
       removeItem: (key) => storage.delete(key)
     },
     getCsrfToken: async () => 'csrf-token',
-    diag: () => {},
+    diag: (...args) => diagnostics.push(args),
     fetch: async (url, options) => {
       calls.push({ url, options });
       return {
@@ -106,7 +107,8 @@ function createDiagnosticUiSandbox() {
         },
         json: async () => ({ ok: true, devices: [], errors: [], meta: { inputCount: 0, outputCount: 0, cmdbuildRestCalls: 0 } })
       };
-    }
+    },
+    diagnostics
   };
   vm.runInNewContext(`${script}\nglobalThis.resolveDevicesThroughBackend = resolveDevicesThroughBackend;\nglobalThis.getDebugLevel = getDebugLevel;\nglobalThis.buildResolveStatusText = buildResolveStatusText;`, sandbox, { filename: 'cmdb2label-diagnostic-ui.vm.js' });
   return sandbox;
@@ -219,6 +221,7 @@ test('diagnostic resolve mode is session-scoped and sends request header', async
   assert.equal(sandbox.getDebugLevel(), 'Verbose');
   assert.equal(payload.requestId, 'request-ui-1');
   assert.equal(sandbox.calls[0].options.headers['X-CMDB2Label-Diagnostic'], 'Verbose');
+  assert.deepEqual(sandbox.diagnostics, []);
   const body = JSON.parse(sandbox.calls[0].options.body);
   assert.deepEqual(body.diagnosticContext.headerMapping, { sn: 'Серийный номер' });
   assert.equal(sandbox.buildResolveStatusText('Обогащение: 1 строк', payload.requestId), 'Обогащение: 1 строк; requestId request-ui-1');
@@ -289,10 +292,25 @@ test('diagnostic trail redacts sensitive fields and keeps safe counters', () => 
     token: 'token-secret',
     csrf: 'csrf-secret',
     source: 'customer-secret.csv',
+    reason: 'SN-SECRET-001 INV-SECRET-001',
+    reasonCode: 'resolve_failed',
     rows: 2,
     validRows: 1,
     missingFields: ['sn', 'inv'],
     valueLengths: { inv: 14, sn: 13 }
+  });
+  const catalogDetails = sandbox.sanitizeDiagnosticDetails({
+    rootFound: false,
+    rootFilteredClasses: 0,
+    searchableClasses: 0,
+    searchClasses: 0,
+    truncatedByMaxClasses: true,
+    truncatedByMaxSearchClasses: true,
+    noSearchableReason: 'root_subtree_empty',
+    limitName: 'CMDB_LABELS_MAX_REST_CALLS',
+    limit: 1010,
+    limitExceeded: true,
+    restCalls: 1010
   });
   const message = sandbox.formatDiagnosticMessage('csv_import', details);
   const serialized = JSON.stringify(details) + message;
@@ -300,8 +318,21 @@ test('diagnostic trail redacts sensitive fields and keeps safe counters', () => 
   assert.equal(details.rows, 2);
   assert.equal(details.validRows, 1);
   assert.deepEqual(details.missingFields, ['sn', 'inv']);
+  assert.equal(details.reason, undefined);
+  assert.equal(details.reasonCode, 'resolve_failed');
   assert.deepEqual(JSON.parse(JSON.stringify(details.valueLengths)), { inv: '14', sn: '13' });
+  assert.equal(catalogDetails.rootFound, false);
+  assert.equal(catalogDetails.truncatedByMaxSearchClasses, true);
+  assert.equal(catalogDetails.noSearchableReason, 'root_subtree_empty');
+  assert.equal(catalogDetails.limitName, 'CMDB_LABELS_MAX_REST_CALLS');
+  assert.equal(catalogDetails.limitExceeded, true);
+  assert.equal(catalogDetails.restCalls, 1010);
   assert.doesNotMatch(serialized, /SN-SECRET|INV-SECRET|HPE Aruba|ТД WiFi|token-secret|csrf-secret|customer-secret/);
+});
+
+test('validation summary is a polite live region', () => {
+  assert.match(html, /id="validationSummary"[^>]*role="status"/);
+  assert.match(html, /id="validationSummary"[^>]*aria-live="polite"/);
 });
 
 test('manual input prefers explicit inventory number over Code in CMDBuild dumps', () => {

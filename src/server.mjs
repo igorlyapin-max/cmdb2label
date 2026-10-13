@@ -384,6 +384,46 @@ function logDiagnostic(level, event, fields = {}, context = {}) {
   writeLog('info', `diagnostic.${event}`, payload, { force: true });
 }
 
+function setDiagnosticSummary(context, section, fields = {}) {
+  if (!context || effectiveDiagnosticMode(context) === 'off') return;
+  context.diagnosticSummary = context.diagnosticSummary || {};
+  context.diagnosticSummary[section] = {
+    ...(context.diagnosticSummary[section] || {}),
+    ...fields
+  };
+}
+
+function responseDiagnosticSummary(context = {}) {
+  if (effectiveDiagnosticMode(context) === 'off') return undefined;
+  const catalog = context.diagnosticSummary && context.diagnosticSummary.catalog;
+  const limit = context.diagnosticSummary && context.diagnosticSummary.limit;
+  if (!catalog && !limit) return undefined;
+  return {
+    ...(catalog ? { catalog: {
+      rootPath: cleanValue(catalog.rootPath),
+      rootName: cleanValue(catalog.rootName),
+      rootConfigured: Boolean(catalog.rootConfigured),
+      rootFound: Boolean(catalog.rootFound),
+      listedClasses: boundedDiagnosticNumber(catalog.listedClasses, MAX_CLASSES),
+      activeReadableClasses: boundedDiagnosticNumber(catalog.activeReadableClasses, MAX_CLASSES),
+      rootFilteredClasses: boundedDiagnosticNumber(catalog.rootFilteredClasses, MAX_CLASSES),
+      searchableClasses: boundedDiagnosticNumber(catalog.searchableClasses, MAX_CLASSES),
+      searchClasses: boundedDiagnosticNumber(catalog.searchClasses, MAX_SEARCH_CLASSES),
+      maxClasses: MAX_CLASSES,
+      maxSearchClasses: MAX_SEARCH_CLASSES,
+      truncatedByMaxClasses: Boolean(catalog.truncatedByMaxClasses),
+      truncatedByMaxSearchClasses: Boolean(catalog.truncatedByMaxSearchClasses),
+      noSearchableReason: cleanValue(catalog.noSearchableReason)
+    } } : {}),
+    ...(limit ? { limit: {
+      limitName: cleanValue(limit.limitName),
+      limit: boundedDiagnosticNumber(limit.limit, 50000),
+      restCalls: boundedDiagnosticNumber(limit.restCalls, 50000),
+      exceeded: Boolean(limit.exceeded)
+    } } : {})
+  };
+}
+
 function loggingStatus() {
   return {
     level: LOG_LEVEL,
@@ -1438,13 +1478,20 @@ async function getClassCatalog(authToken, labelConfig, context) {
   const classRootPath = context.classRootPath === undefined ? CLASS_ROOT_PATH : context.classRootPath;
   const key = authCacheKey(authToken, labelConfig, classRootPath);
   const cached = catalogCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  if (cached && cached.expiresAt > Date.now() && cached.value) {
+    applyCatalogDiagnosticSnapshot(context, cached.diagnosticSummary, { source: 'cached' });
+    return cached.value;
+  }
   if (cached && cached.promise) return cached.promise;
 
   const promise = loadClassCatalog(authToken, labelConfig, context, classRootPath)
-    .then((catalog) => {
-      catalogCache.set(key, { value: catalog, expiresAt: Date.now() + CATALOG_TTL_MS });
-      return catalog;
+    .then((loaded) => {
+      catalogCache.set(key, {
+        value: loaded.catalog,
+        diagnosticSummary: loaded.diagnosticSummary,
+        expiresAt: Date.now() + CATALOG_TTL_MS
+      });
+      return loaded.catalog;
     })
     .catch((error) => {
       catalogCache.delete(key);
@@ -1452,6 +1499,50 @@ async function getClassCatalog(authToken, labelConfig, context) {
     });
   catalogCache.set(key, { promise, expiresAt: Date.now() + CATALOG_TTL_MS });
   return promise;
+}
+
+function applyCatalogDiagnosticSnapshot(context, snapshot, options = {}) {
+  if (!snapshot || effectiveDiagnosticMode(context) === 'off') return;
+  setDiagnosticSummary(context, 'catalog', snapshot);
+  const source = cleanValue(options.source || 'loaded');
+  const rootReason = !snapshot.rootConfigured
+    ? 'not_configured'
+    : snapshot.rootFound ? 'found' : 'not_found_or_not_visible';
+  logDiagnostic('Basic', 'catalog.root', {
+    rootPath: snapshot.rootPath,
+    rootName: snapshot.rootName,
+    rootConfigured: snapshot.rootConfigured,
+    rootFound: snapshot.rootFound,
+    rootVisible: snapshot.rootFound,
+    reason: rootReason,
+    source
+  }, context);
+  logDiagnostic('Basic', 'catalog.loaded', {
+    listedClasses: snapshot.listedClasses,
+    activeReadableClasses: snapshot.activeReadableClasses,
+    classesScanned: snapshot.rootFilteredClasses,
+    rootPath: snapshot.rootPath,
+    rootName: snapshot.rootName,
+    rootFound: snapshot.rootFound,
+    rootFilteredClasses: snapshot.rootFilteredClasses,
+    searchableClasses: snapshot.searchableClasses,
+    maxClasses: snapshot.maxClasses,
+    maxSearchClasses: snapshot.maxSearchClasses,
+    truncatedByMaxClasses: snapshot.truncatedByMaxClasses,
+    truncatedByMaxSearchClasses: snapshot.truncatedByMaxSearchClasses,
+    source
+  }, context);
+  if (!snapshot.searchableClasses) {
+    logDiagnostic('Basic', 'catalog.no_searchable_classes', {
+      rootPath: snapshot.rootPath,
+      rootName: snapshot.rootName,
+      rootFound: snapshot.rootFound,
+      rootFilteredClasses: snapshot.rootFilteredClasses,
+      searchableClasses: 0,
+      reason: snapshot.noSearchableReason,
+      source
+    }, context);
+  }
 }
 
 async function loadClassCatalog(authToken, labelConfig, context, classRootPath = '') {
@@ -1464,11 +1555,26 @@ async function loadClassCatalog(authToken, labelConfig, context, classRootPath =
   }
 
   const root = normalizeClassRootPath(classRootPath);
-  const listedClasses = extractCmdbData(response.json)
-    .filter((item) => item && item.active !== false && (!item.permissions || item.permissions._can_read !== false))
-    .slice(0, MAX_CLASSES);
+  const responseClasses = extractCmdbData(response.json);
+  const activeReadableClasses = responseClasses
+    .filter((item) => item && item.active !== false && (!item.permissions || item.permissions._can_read !== false));
+  const listedClasses = activeReadableClasses.slice(0, MAX_CLASSES);
   const rootClass = root.rootName ? await loadRootClass(authToken, root.rootName, context) : null;
   const allClasses = mergeClassLists(listedClasses, rootClass ? [rootClass] : []);
+  const rootFound = root.rootName
+    ? allClasses.some((item) => classIdentifierNames(item).includes(root.rootName))
+    : false;
+  const rootReason = !root.rootName
+    ? 'not_configured'
+    : rootFound ? 'found' : 'not_found_or_not_visible';
+  logDiagnostic('Basic', 'catalog.root', {
+    rootPath: root.path,
+    rootName: root.rootName,
+    rootConfigured: Boolean(root.rootName),
+    rootFound,
+    rootVisible: rootFound,
+    reason: rootReason
+  }, context);
   const classIndex = buildClassIndex(allClasses);
   const classMetadataCache = new Map();
   const attributesCache = new Map();
@@ -1489,6 +1595,7 @@ async function loadClassCatalog(authToken, labelConfig, context, classRootPath =
     : allClasses;
   const rawClasses = detailedRootCandidates.length ? filterClassesByRoot(classesForRootFilter, classRootPath) : initialRawClasses;
   const catalog = [];
+  let nonSearchableClasses = 0;
 
   for (const item of rawClasses) {
     const className = cleanValue(item.name || item.code);
@@ -1497,6 +1604,9 @@ async function loadClassCatalog(authToken, labelConfig, context, classRootPath =
     const attributes = await loadEffectiveClassAttributes(classItem, authToken, context, classIndex, classMetadataCache, attributesCache);
     const fieldMap = buildFieldMap(attributes, aliases);
     const fieldMeta = buildFieldMetadataMap(attributes, aliases);
+    const hasInvAttribute = Boolean(fieldMapAttributeName(fieldMap, 'inv'));
+    const hasSnAttribute = Boolean(fieldMapAttributeName(fieldMap, 'sn'));
+    const searchable = hasInvAttribute || hasSnAttribute;
     logDiagnostic('Basic', 'catalog.class_mapped', {
       className,
       invAttribute: fieldMapAttributeName(fieldMap, 'inv'),
@@ -1506,7 +1616,17 @@ async function loadClassCatalog(authToken, labelConfig, context, classRootPath =
       modelLookupType: cleanValue(fieldMeta.model && fieldMeta.model.lookupType),
       hasModelLookupType: Boolean(cleanValue(fieldMeta.model && fieldMeta.model.lookupType))
     }, context);
-    if (!fieldMap.inv && !fieldMap.sn) continue;
+    logDiagnostic('Verbose', 'catalog.class_scope', {
+      className,
+      includedInRoot: true,
+      hasInvAttribute,
+      hasSnAttribute,
+      searchable
+    }, context);
+    if (!searchable) {
+      nonSearchableClasses += 1;
+      continue;
+    }
     catalog.push({
       name: className,
       description: cleanValue(classItem.description || classItem._description || item.description || item._description || className),
@@ -1517,13 +1637,54 @@ async function loadClassCatalog(authToken, labelConfig, context, classRootPath =
     });
   }
 
+  const noSearchableReason = catalog.length ? '' : rawClasses.length ? 'no_inv_sn_attributes' : 'root_subtree_empty';
+  const diagnosticSummary = {
+    rootPath: root.path,
+    rootName: root.rootName,
+    rootConfigured: Boolean(root.rootName),
+    rootFound,
+    listedClasses: listedClasses.length,
+    activeReadableClasses: activeReadableClasses.length,
+    rootFilteredClasses: rawClasses.length,
+    searchableClasses: catalog.length,
+    maxClasses: MAX_CLASSES,
+    maxSearchClasses: MAX_SEARCH_CLASSES,
+    truncatedByMaxClasses: responseClasses.length >= MAX_CLASSES || activeReadableClasses.length > listedClasses.length,
+    truncatedByMaxSearchClasses: catalog.length > MAX_SEARCH_CLASSES,
+    noSearchableReason
+  };
   logDiagnostic('Basic', 'catalog.loaded', {
+    listedClasses: listedClasses.length,
+    activeReadableClasses: activeReadableClasses.length,
     classesScanned: rawClasses.length,
     classRootPath: normalizeClassRootPath(classRootPath).path,
+    rootPath: root.path,
+    rootName: root.rootName,
+    rootFound,
     classDetailsForRootFilter: detailedRootCandidates.length,
-    searchableClasses: catalog.length
+    rootFilteredClasses: rawClasses.length,
+    searchableClasses: catalog.length,
+    nonSearchableClasses,
+    maxClasses: MAX_CLASSES,
+    maxSearchClasses: MAX_SEARCH_CLASSES,
+    truncatedByMaxClasses: responseClasses.length >= MAX_CLASSES || activeReadableClasses.length > listedClasses.length,
+    truncatedByMaxSearchClasses: catalog.length > MAX_SEARCH_CLASSES
   }, context);
-  return catalog;
+  setDiagnosticSummary(context, 'catalog', diagnosticSummary);
+  if (!catalog.length) {
+    logDiagnostic('Basic', 'catalog.no_searchable_classes', {
+      rootPath: root.path,
+      rootName: root.rootName,
+      rootFound,
+      rootFilteredClasses: rawClasses.length,
+      searchableClasses: 0,
+      reason: noSearchableReason
+    }, context);
+  }
+  return {
+    catalog,
+    diagnosticSummary
+  };
 }
 
 function buildClassIndex(classes = []) {
@@ -1721,7 +1882,8 @@ async function resolveDrafts(drafts, authToken, labelConfig, options = {}) {
     meta: {
       inputCount: normalized.length,
       outputCount: devices.length,
-      cmdbuildRestCalls: context.restCalls
+      cmdbuildRestCalls: context.restCalls,
+      ...(responseDiagnosticSummary(context) ? { diagnosticSummary: responseDiagnosticSummary(context) } : {})
     }
   };
 }
@@ -1729,6 +1891,17 @@ async function resolveDrafts(drafts, authToken, labelConfig, options = {}) {
 async function searchCmdbMatches(draft, authToken, labelConfig, context) {
   const catalog = await getClassCatalog(authToken, labelConfig, context);
   const searchable = catalog.slice(0, MAX_SEARCH_CLASSES);
+  const truncatedByMaxSearchClasses = catalog.length > searchable.length;
+  logDiagnostic('Basic', 'labels.search_scope', {
+    catalogClasses: catalog.length,
+    searchClasses: searchable.length,
+    maxSearchClasses: MAX_SEARCH_CLASSES,
+    truncatedByMaxSearchClasses
+  }, context);
+  setDiagnosticSummary(context, 'catalog', {
+    searchClasses: searchable.length,
+    truncatedByMaxSearchClasses
+  });
   const fields = [];
   if (draft.inv) fields.push({ field: 'inv', value: draft.inv });
   if (draft.sn) fields.push({ field: 'sn', value: draft.sn });
@@ -2047,6 +2220,17 @@ async function getLookupValuesByType(authToken, lookupType, context) {
 
 function assertRestBudget(context) {
   if (context.restCalls >= MAX_REST_CALLS) {
+    setDiagnosticSummary(context, 'limit', {
+      limitName: 'CMDB_LABELS_MAX_REST_CALLS',
+      limit: MAX_REST_CALLS,
+      restCalls: context.restCalls,
+      exceeded: true
+    });
+    logDiagnostic('Basic', 'limit.exceeded', {
+      limitName: 'CMDB_LABELS_MAX_REST_CALLS',
+      limit: MAX_REST_CALLS,
+      restCalls: context.restCalls
+    }, context);
     const error = new Error('Превышен лимит REST-запросов к CMDBuild для одного действия');
     error.statusCode = 429;
     throw error;

@@ -247,7 +247,7 @@
 <div class="container">
     <h2>🏷️ Генератор этикеток (6x3 см)</h2>
 
-    <div id="validationSummary" class="validation-summary">
+    <div id="validationSummary" class="validation-summary" role="status" aria-live="polite">
         <h4 id="validationSummaryTitle">⚠️ Обнаружены ошибки в данных:</h4>
         <ul id="validationErrors"></ul>
     </div>
@@ -1045,11 +1045,32 @@ async function applyResolvedDevices(drafts, options) {
             if (!isCurrentDeviceStateRevision(operationRevision)) return;
             devices = resolved.devices.map(normalizeDevice);
             errors = errors.concat(resolved.errors || []);
+            const catalogDiagnostic = resolved.meta && resolved.meta.diagnosticSummary && resolved.meta.diagnosticSummary.catalog
+                ? resolved.meta.diagnosticSummary.catalog
+                : {};
+            const limitDiagnostic = resolved.meta && resolved.meta.diagnosticSummary && resolved.meta.diagnosticSummary.limit
+                ? resolved.meta.diagnosticSummary.limit
+                : {};
+            diag('Basic', 'resolve_request_id', {
+                requestId: resolved.requestId,
+                source: getDiagnosticSourceType(sourceName)
+            });
             diag('Basic', 'resolve_finished', {
                 requestId: resolved.requestId,
                 outputCount: devices.length,
                 errorCount: errors.length,
-                cmdbuildRestCalls: resolved.meta && resolved.meta.cmdbuildRestCalls
+                cmdbuildRestCalls: resolved.meta && resolved.meta.cmdbuildRestCalls,
+                rootFound: catalogDiagnostic.rootFound,
+                rootFilteredClasses: catalogDiagnostic.rootFilteredClasses,
+                searchableClasses: catalogDiagnostic.searchableClasses,
+                searchClasses: catalogDiagnostic.searchClasses,
+                truncatedByMaxClasses: catalogDiagnostic.truncatedByMaxClasses,
+                truncatedByMaxSearchClasses: catalogDiagnostic.truncatedByMaxSearchClasses,
+                noSearchableReason: catalogDiagnostic.noSearchableReason,
+                limitExceeded: limitDiagnostic.exceeded,
+                limitName: limitDiagnostic.limitName,
+                limit: limitDiagnostic.limit,
+                restCalls: limitDiagnostic.restCalls
             });
             setResolving(false, buildResolveStatusText(`Обогащение: ${devices.length} строк`, resolved.requestId), errors.length ? 'warn' : 'ok');
         } catch (error) {
@@ -1062,7 +1083,7 @@ async function applyResolvedDevices(drafts, options) {
             errors.push(...localRequiredErrors(devices));
             diag('Basic', 'resolve_failed', {
                 requestId: error.requestId,
-                reason: error.message,
+                reasonCode: 'resolve_failed',
                 missingFields: localRequiredErrors(devices).map(item => item.field)
             });
             setResolving(false, buildResolveStatusText('Обогащение: недоступно', error.requestId), 'error');
@@ -1128,7 +1149,6 @@ async function resolveDevicesThroughBackend(devices, sourceName, diagnosticConte
         throw error;
     }
     payload.requestId = requestId;
-    if (diagnosticMode) diag('Basic', 'resolve_request_id', { requestId, source: getDiagnosticSourceType(sourceName) });
     return payload;
 }
 
@@ -1625,15 +1645,26 @@ function sanitizeDiagnosticDetails(details) {
         'fields',
         'headerMapping',
         'inputCount',
+        'limit',
+        'limitExceeded',
+        'limitName',
         'missingFields',
         'mode',
+        'noSearchableReason',
         'outputCount',
-        'reason',
+        'reasonCode',
         'requestId',
+        'rootFilteredClasses',
+        'rootFound',
         'row',
         'rowCount',
         'rows',
+        'restCalls',
+        'searchableClasses',
+        'searchClasses',
         'singleColumnMode',
+        'truncatedByMaxClasses',
+        'truncatedByMaxSearchClasses',
         'validDeviceCount',
         'validRows',
         'valueLengths'

@@ -394,6 +394,28 @@ CMDB_LABELS_CLASS_ROOT_PATH=/classes/ZabbixMonitoring
 
 Для текущего стенда используйте `/classes/ZabbixMonitoring`. Если CMDBuild не отдает parent/ancestor metadata в `/classes`, backend дозагружает detail metadata через `/classes/<ClassName>` и повторно использует ее для root filtering и inherited attributes. Если после этого нужный asset class не входит в subtree, root нужно выставить ближе к реальным searchable classes или проверить права текущего пользователя CMDBuild.
 
+При `Basic`/`Verbose` diagnostic backend пишет события, которые помогают отличить
+ошибочный root от отсутствующих карточек:
+
+- `diagnostic.catalog.root` - найден ли root class из `CMDB_LABELS_CLASS_ROOT_PATH`;
+- `diagnostic.catalog.loaded` - сколько классов пришло из `/classes`, сколько
+  осталось после root filter, сколько стало searchable по `inv`/`sn`, и
+  сработали ли `CMDB_LABELS_MAX_CLASSES` или `CMDB_LABELS_MAX_SEARCH_CLASSES`;
+- `diagnostic.catalog.no_searchable_classes` - поиск карточек невозможен, потому
+  что root subtree пустой или в классах не найдены атрибуты `inv`/`sn`;
+- `diagnostic.labels.search_scope` - сколько searchable classes реально пойдет в
+  поиск карточек по текущей строке;
+- `diagnostic.limit.exceeded` - сработал `CMDB_LABELS_MAX_REST_CALLS`.
+
+Те же безопасные счетчики возвращаются в `meta.diagnosticSummary` ответа
+`/resolve` и отображаются в UI diagnostic trail: `rootFound`,
+`rootFilteredClasses`, `searchableClasses`, `searchClasses`,
+`truncatedByMaxClasses`, `truncatedByMaxSearchClasses`, `noSearchableReason`,
+`limitName`, `limit`, `restCalls`, `limitExceeded`. Если catalog уже прогрет в
+cache, backend повторно прикладывает request-scoped diagnostic summary к текущему
+ответу и помечает события catalog как `source=cached`.
+Raw значения SN, инвентарных номеров, модели и карточек туда не попадают.
+
 REST/search лимиты:
 
 ```bash

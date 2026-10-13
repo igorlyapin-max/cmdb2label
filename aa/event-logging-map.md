@@ -9,6 +9,11 @@
 | `http.request.finish` | info/warn/error | `IF1`, `OAPI0`, `H0`, `M0` | HTTP response завершен | requestId, method, path, route, statusCode, durationMs, hasCmdbuildCookie boolean | Без headers, query values, cookie values, payloads |
 | `diagnostic.http.request.finish` | info | `L0` | `CMDB_LABELS_DIAGNOSTIC_MODE=Basic|Verbose` или session cap `CMDB_LABELS_SESSION_DIAGNOSTIC_MAX_LEVEL` | Тот же safe request summary | Diagnostic mode временный; raw payloads не логируются |
 | `labels.resolve` | info diagnostic | `OAPI0`, `OAPI1` | `/resolve` завершен в diagnostic mode | inputCount, outputCount, errorCount, cmdbuildRestCalls | Без inventory, serial, model, type values |
+| `diagnostic.catalog.root` | info diagnostic | `OAPI1` | Загрузка или cache-hit CMDBuild catalog для `/resolve` | rootPath, rootName, rootFound, reason, source | Только имена классов и счетчики; без карточек и значений атрибутов |
+| `diagnostic.catalog.loaded` | info diagnostic | `OAPI1` | Catalog построен или восстановлен из cache после root filter | listedClasses, rootFilteredClasses, searchableClasses, truncated flags, source | Только счетчики и лимиты |
+| `diagnostic.catalog.no_searchable_classes` | info diagnostic | `OAPI1` | Root subtree пустой или без `inv`/`sn` | rootName, rootFilteredClasses, reason, source | Без raw payloads |
+| `diagnostic.labels.search_scope` | info diagnostic | `OAPI1` | Перед поиском карточек по строке | catalogClasses, searchClasses, maxSearchClasses, truncated flag | Без значений SN/inventory |
+| `diagnostic.limit.exceeded` | info diagnostic | `OAPI1` | Превышен REST budget CMDBuild | limitName, limit, restCalls | Без query/payload values |
 | `client.event` | info diagnostic | `OAPI0`, `L0` | Browser вызывает `/client-log` | sanitized stage/message с ограниченной длиной | Требует CMDBuild session; без free-form secrets |
 | `cmdbuild.proxy_target_rejected` | warn | Отключенный generic proxy | Небезопасный proxy request target | method, path | Generic proxy по умолчанию отключен |
 | `cmdbuild.proxy_path_rejected` | warn | Отключенный generic proxy | Proxy path отсутствует в allowlist | method, path | Generic proxy по умолчанию отключен |

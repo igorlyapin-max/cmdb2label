@@ -309,6 +309,59 @@ test('resolveDrafts emits request-scoped diagnostic logs without raw lookup valu
   assert.doesNotMatch(serialized, /CNDDJSTGFT|7700010000160724|HPE Aruba IAP-207|customer-CNDDJSTGFT/);
 });
 
+test('resolveDrafts diagnoses incorrect class root before card search', async () => {
+  const events = [];
+  const result = await resolveDrafts([{ sn: 'SN-META' }], 'auth-diagnostic-wrong-root', mergeLabelConfig(), {
+    classRootPath: '/classes/WrongRoot',
+    cmdbuildRequest: fakeCmdbuildRequest,
+    requestId: 'req-wrong-root-1',
+    diagnosticMode: 'Verbose',
+    sessionDiagnosticMaxLevel: 'Verbose',
+    diagnosticLogger: (event) => events.push(event),
+    diagnosticLoggerOnly: true
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.meta.cmdbuildRestCalls > 0, true);
+  assert.equal(result.meta.diagnosticSummary.catalog.rootName, 'WrongRoot');
+  assert.equal(result.meta.diagnosticSummary.catalog.rootFound, false);
+  assert.equal(result.meta.diagnosticSummary.catalog.rootFilteredClasses, 0);
+  assert.equal(result.meta.diagnosticSummary.catalog.searchableClasses, 0);
+  assert.equal(result.meta.diagnosticSummary.catalog.noSearchableReason, 'root_subtree_empty');
+  assert.ok(events.some((event) => event.event === 'diagnostic.catalog.root' && event.fields.rootFound === false));
+  assert.ok(events.some((event) => event.event === 'diagnostic.catalog.loaded' && event.fields.rootFilteredClasses === 0));
+  assert.ok(events.some((event) => event.event === 'diagnostic.catalog.no_searchable_classes'));
+  assert.ok(events.some((event) => event.event === 'diagnostic.labels.search_scope' && event.fields.searchClasses === 0));
+  assert.equal(events.some((event) => event.event === 'diagnostic.labels.search_key'), false);
+});
+
+test('resolveDrafts reports catalog diagnostics from warm cache', async () => {
+  await resolveDrafts([{ sn: 'SN-META' }], 'auth-diagnostic-warm-cache', mergeLabelConfig(), {
+    classRootPath: '/classes/WrongRoot',
+    cmdbuildRequest: fakeCmdbuildRequest
+  });
+
+  const events = [];
+  const result = await resolveDrafts([{ sn: 'SN-META' }], 'auth-diagnostic-warm-cache', mergeLabelConfig(), {
+    classRootPath: '/classes/WrongRoot',
+    cmdbuildRequest: fakeCmdbuildRequest,
+    requestId: 'req-warm-cache-1',
+    diagnosticMode: 'Basic',
+    sessionDiagnosticMaxLevel: 'Basic',
+    diagnosticLogger: (event) => events.push(event),
+    diagnosticLoggerOnly: true
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.meta.diagnosticSummary.catalog.rootName, 'WrongRoot');
+  assert.equal(result.meta.diagnosticSummary.catalog.rootFound, false);
+  assert.equal(result.meta.diagnosticSummary.catalog.rootFilteredClasses, 0);
+  assert.equal(result.meta.diagnosticSummary.catalog.searchableClasses, 0);
+  assert.ok(events.some((event) => event.event === 'diagnostic.catalog.root' && event.fields.source === 'cached'));
+  assert.ok(events.some((event) => event.event === 'diagnostic.catalog.loaded' && event.fields.source === 'cached'));
+  assert.ok(events.some((event) => event.event === 'diagnostic.catalog.no_searchable_classes' && event.fields.source === 'cached'));
+});
+
 test('filterClassesByRoot keeps root and descendant classes only', () => {
   const classes = [
     { name: 'ZabbixMonitoring', description: 'Root' },
@@ -517,9 +570,14 @@ test('resolveDrafts uses detail metadata when list parent has display descriptio
 });
 
 test('resolveDrafts keeps large rooted catalog within default REST budget', async () => {
+  const events = [];
   const result = await resolveDrafts([{ sn: 'SN-LARGE-120' }], 'auth-large-catalog', mergeLabelConfig(), {
     classRootPath: '/classes/ZabbixMonitoring',
-    cmdbuildRequest: largeCatalogCmdbuildRequest
+    cmdbuildRequest: largeCatalogCmdbuildRequest,
+    diagnosticMode: 'Basic',
+    sessionDiagnosticMaxLevel: 'Basic',
+    diagnosticLogger: (event) => events.push(event),
+    diagnosticLoggerOnly: true
   });
 
   assert.equal(result.ok, true);
@@ -527,6 +585,33 @@ test('resolveDrafts keeps large rooted catalog within default REST budget', asyn
   assert.equal(result.devices[0].sn, 'SN-LARGE-120');
   assert.ok(result.meta.cmdbuildRestCalls > 610);
   assert.ok(result.meta.cmdbuildRestCalls < 1010);
+  assert.equal(result.meta.diagnosticSummary.catalog.truncatedByMaxClasses, true);
+  assert.equal(result.meta.diagnosticSummary.catalog.truncatedByMaxSearchClasses, true);
+  assert.equal(result.meta.diagnosticSummary.catalog.searchableClasses > result.meta.diagnosticSummary.catalog.searchClasses, true);
+  assert.ok(events.some((event) => event.event === 'diagnostic.catalog.loaded' && event.fields.truncatedByMaxSearchClasses === true));
+  assert.ok(events.some((event) => event.event === 'diagnostic.labels.search_scope' && event.fields.truncatedByMaxSearchClasses === true));
+});
+
+test('resolveDrafts reports REST budget limit summary safely', async () => {
+  const events = [];
+  const result = await resolveDrafts([{ lookupKey: 'SN-LARGE-MISSING' }], 'auth-large-catalog-limit', mergeLabelConfig(), {
+    classRootPath: '/classes/ZabbixMonitoring',
+    cmdbuildRequest: largeCatalogCmdbuildRequest,
+    requestId: 'req-limit-1',
+    diagnosticMode: 'Basic',
+    sessionDiagnosticMaxLevel: 'Basic',
+    diagnosticLogger: (event) => events.push(event),
+    diagnosticLoggerOnly: true
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.meta.diagnosticSummary.limit.exceeded, true);
+  assert.equal(result.meta.diagnosticSummary.limit.limitName, 'CMDB_LABELS_MAX_REST_CALLS');
+  assert.equal(result.meta.diagnosticSummary.limit.limit, 1010);
+  assert.equal(result.meta.diagnosticSummary.limit.restCalls, 1010);
+  assert.ok(events.some((event) => event.event === 'diagnostic.limit.exceeded'));
+  const serialized = JSON.stringify(result.meta.diagnosticSummary) + JSON.stringify(events);
+  assert.doesNotMatch(serialized, /SN-LARGE-MISSING/);
 });
 
 test('resolveDrafts lets child serial attribute override inherited serial attribute', async () => {
