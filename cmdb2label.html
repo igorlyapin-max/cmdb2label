@@ -1,458 +1,831 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Генератор этикеток 6x3</title>
-    <style>
-        :root { --lbl-w: 6cm; --lbl-h: 3cm; --primary: #2563eb; --error: #dc2626; --success: #059669; --border: #cbd5e1; --muted: #64748b; }
-        * { box-sizing: border-box; }
-        body { font-family: system-ui, -apple-system, sans-serif; background: #f0f2f5; padding: 20px; margin: 0; }
-        .container { max-width: 920px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
-        .csv-controls { display: grid; grid-template-columns: 180px 1fr; gap: 12px; margin-bottom: 12px; align-items: end; }
-        .field-label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
-        .field-hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
-        .form-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
-        input, textarea, select { padding: 10px; border: 1px solid var(--border); border-radius: 6px; width: 100%; font-size: 14px; background: #fff; }
-        input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); border-color: transparent; }
-        input.error { border-color: var(--error); background: #fef2f2; }
-        input.valid { border-color: var(--success); background: #f0fdf4; }
-        textarea { height: 100px; font-family: monospace; font-size: 13px; }
-        .error-msg { color: var(--error); font-size: 12px; margin-top: 4px; min-height: 16px; }
-        .buttons { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
-        button { padding: 10px 20px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 14px; transition: 0.2s; }
-        button:disabled { cursor: not-allowed; opacity: 0.65; }
-        .btn-gen { background: var(--primary); color: white; }
-        .btn-gen:hover { background: #1d4ed8; }
-        .btn-gen:disabled:hover { background: var(--primary); }
-        .btn-print { background: #475569; color: white; }
-        .btn-print:disabled { background: #94a3b8; cursor: not-allowed; opacity: 0.7; }
-        .btn-clear { background: #e2e8f0; color: #334155; }
-        .btn-import { background: #0f766e; color: white; }
-        .btn-import:hover { background: #115e59; }
-        .preview-section { border: 1px solid #e2e8f0; border-radius: 6px; margin-top: 16px; background: #fff; overflow: hidden; }
-        .preview-section summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; font-weight: 600; color: #334155; background: #f8fafc; border-bottom: 1px solid transparent; list-style: none; }
-        .preview-section summary::-webkit-details-marker { display: none; }
-        .preview-section summary::before { content: ">"; font-family: monospace; font-weight: 700; color: var(--muted); }
-        .preview-section[open] summary { border-bottom-color: #e2e8f0; }
-        .preview-section[open] summary::before { content: "v"; }
-        .preview-count { color: var(--muted); font-weight: 400; margin-left: auto; font-variant-numeric: tabular-nums; }
-
-        /* Область печати */
-        #printArea {
-            display: block;
-            margin-top: 20px;
-            padding: 15px;
-            border: 2px solid var(--primary);
-            border-radius: 8px;
-            background: #fff;
-        }
-        .sheet {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 3mm;
-            align-content: flex-start;
-            justify-content: flex-start;
-            background: #f8fafc;
-            padding: 10px;
-            border-radius: 6px;
-        }
-
-        /* Этикетка */
-        .label {
-            width: var(--lbl-w);
-            height: var(--lbl-h);
-            border: 1px solid #000;
-            padding: 1.5mm 2mm;
-            display: flex;
-            flex-direction: column;
-            font-family: Arial, Helvetica, sans-serif;
-            overflow: hidden;
-            position: relative;
-            page-break-inside: avoid;
-            background: #fff;
-            flex: 0 0 auto;
-        }
-
-        .lbl-header {
-            font-size: 8pt;
-            font-weight: bold;
-            margin-bottom: 1mm;
-            line-height: 1.1;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-
-        .lbl-body { display: flex; flex: 1; gap: 2mm; align-items: center; }
-        .lbl-qr { width: 16mm; height: 16mm; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
-        .lbl-qr img { width: 100%; height: 100%; object-fit: contain; display: block; image-rendering: pixelated; }
-        .lbl-info { display: flex; flex-direction: column; justify-content: center; font-size: 7pt; line-height: 1.3; }
-        .lbl-info div { margin-bottom: 0.5mm; }
-
-        .lbl-footer {
-            font-size: 8pt;
-            font-weight: bold;
-            margin-top: 1mm;
-            border-top: 1px solid #000;
-            padding-top: 1mm;
-        }
-
-        /* Списки и уведомления */
-        .device-list { overflow: hidden; }
-        .device-list table { width: 100%; border-collapse: collapse; }
-        .device-list th { background: #f1f5f9; padding: 10px; text-align: left; font-size: 13px; border-bottom: 2px solid #cbd5e1; }
-        .device-list td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
-        .device-list tr:hover { background: #f8fafc; }
-        .device-list .remove-btn { background: var(--error); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 12px; }
-        .device-list .remove-btn:hover { background: #b91c1c; }
-        .info-box { background: #eff6ff; border-left: 4px solid var(--primary); padding: 12px; margin-bottom: 16px; font-size: 0.85em; color: #1e40af; }
-        .loading { color: var(--primary); font-style: italic; font-size: 0.9em; margin: 10px 0; display: none; }
-        .validation-summary { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 12px; margin-bottom: 16px; display: none; }
-        .validation-summary.show { display: block; }
-        .validation-summary h4 { color: var(--error); margin: 0 0 8px 0; font-size: 14px; }
-        .validation-summary ul { margin: 0; padding-left: 20px; color: var(--error); font-size: 13px; }
-        .validation-summary li { margin-bottom: 4px; }
-        .validation-summary.diagnostic-only { background: #eff6ff; border-color: #bfdbfe; }
-        .validation-summary.diagnostic-only h4,
-        .validation-summary.diagnostic-only ul { color: #1d4ed8; }
-        .csv-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0 16px; }
-        .status-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; font-size: 12px; color: #475569; }
-        .status-pill { display: inline-flex; align-items: center; min-height: 24px; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 999px; background: #f8fafc; }
-        .status-pill.ok { border-color: #86efac; background: #f0fdf4; color: #166534; }
-        .status-pill.warn { border-color: #fde68a; background: #fffbeb; color: #92400e; }
-        .status-pill.error { border-color: #fecaca; background: #fef2f2; color: #991b1b; }
-        .diagnostic-control { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 3px 8px; border: 1px solid #cbd5e1; border-radius: 999px; background: #f8fafc; }
-        .diagnostic-control select { width: auto; min-width: 86px; padding: 2px 20px 2px 6px; border-radius: 999px; font-size: 12px; }
-        .app-version {
-            position: fixed;
-            right: 12px;
-            bottom: 10px;
-            z-index: 20;
-            padding: 4px 8px;
-            border: 1px solid #cbd5e1;
-            border-radius: 999px;
-            background: rgba(255,255,255,0.92);
-            color: #64748b;
-            font-size: 11px;
-            line-height: 1.2;
-            font-variant-numeric: tabular-nums;
-            box-shadow: 0 1px 4px rgba(15,23,42,0.08);
-            pointer-events: none;
-        }
-        .page-footer {
-            position: fixed;
-            right: 12px;
-            bottom: 38px;
-            z-index: 20;
-            max-width: min(420px, calc(100vw - 24px));
-            padding: 8px 10px;
-            border: 1px solid #cbd5e1;
-            border-radius: 8px;
-            background: rgba(255,255,255,0.94);
-            color: #475569;
-            font-size: 12px;
-            line-height: 1.35;
-            text-align: right;
-            box-shadow: 0 1px 4px rgba(15,23,42,0.08);
-        }
-        .page-footer[hidden] { display: none !important; }
-        .footer-title { font-weight: 700; color: #334155; }
-        .page-footer a { color: var(--primary); text-decoration: none; }
-        .page-footer a:hover { text-decoration: underline; }
-
-        @media (max-width: 760px) {
-            body { padding: 12px; }
-            .container { padding: 16px; border-radius: 8px; }
-            .csv-controls, .form-grid { grid-template-columns: 1fr; }
-            .device-list { overflow-x: auto; }
-            .device-list table { min-width: 720px; }
-            .app-version { right: 8px; bottom: 8px; }
-            .page-footer {
-                right: 8px;
-                bottom: 34px;
-                max-width: calc(100vw - 16px);
-                font-size: 11px;
-            }
-        }
-
-        /* 🔑 ИСПРАВЛЕННЫЕ СТИЛИ ДЛЯ ПЕЧАТИ */
-        @media print {
-            @page { size: A4; margin: 10mm; }
-            body * { visibility: hidden; }
-            #labelPreviewSection,
-            #labelPreviewSection *,
-            #printArea,
-            #printArea * { visibility: visible; }
-
-            #labelPreviewSection {
-                display: block !important;
-            }
-
-            #labelPreviewSection:not([open]) > #printArea {
-                display: block !important;
-            }
-
-            #labelPreviewSection summary {
-                display: none !important;
-                visibility: hidden !important;
-            }
-
-            .app-version {
-                display: none !important;
-                visibility: hidden !important;
-            }
-
-            .page-footer {
-                display: none !important;
-                visibility: hidden !important;
-            }
-
-            #printArea {
-                position: absolute;
-                left: 0;
-                top: 0;
-                width: 100%;
-                margin: 0;
-                padding: 0;
-                border: none;
-                display: block !important;
-            }
-
-            .sheet {
-                display: flex !important;
-                flex-wrap: wrap !important;
-                /* 🔑 Зазор 0.8 мм для вырезания ножницами */
-                gap: 0.8mm !important;
-                padding: 0 !important;
-                background: none !important;
-            }
-
-            .label {
-                display: flex !important;
-                /* 🔑 Граница для линии отреза */
-                border: 1px solid #000 !important;
-                background: #fff !important;
-                page-break-inside: avoid !important;
-                break-inside: avoid !important;
-                -webkit-print-color-adjust: exact !important;
-                print-color-adjust: exact !important;
-            }
-
-            .lbl-qr img { display: block !important; }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Генератор этикеток 6x3</title>
+<style>
+:root { --lbl-w: 6cm; --lbl-h: 3cm; }
+html, body {
+margin: 0; padding: 0;
+font-family: 'Segoe UI', Arial, sans-serif;
+background: #eef2f7; color: #333;
+box-sizing: border-box;
+}
+*, *:before, *:after { box-sizing: inherit; }
+.page-wrapper {
+max-width: 1200px; width: 100%;
+margin: 0 auto; padding: 20px 15px 10px 15px;
+box-sizing: border-box;
+}
+.tabs-nav {
+display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+margin-bottom: 18px; padding: 5px 10px;
+position: sticky; top: 0; z-index: 100; background: #eef2f7;
+}
+.tab-btn {
+padding: 12px 26px; border: 2px solid #2980b9; background: #fff;
+cursor: pointer; font-size: 15px; font-weight: 600; color: #2980b9;
+transition: all 0.2s; font-family: inherit;
+border-radius: 999px; min-width: 140px; text-align: center;
+}
+.tab-btn[data-section="generator"] { border-color: #2980b9; color: #2980b9; }
+.tab-btn[data-section="generator"]:hover,
+.tab-btn[data-section="generator"].active { background: #2980b9; color: #fff; box-shadow: 0 4px 12px rgba(41,128,185,0.3); }
+.tab-btn[data-section="instructions"] { border-color: #f39c12; color: #f39c12; }
+.tab-btn[data-section="instructions"]:hover,
+.tab-btn[data-section="instructions"].active { background: #f39c12; color: #fff; box-shadow: 0 4px 12px rgba(243,156,18,0.3); }
+.tab-btn[data-section="changelog"] { border-color: #8e44ad; color: #8e44ad; }
+.tab-btn[data-section="changelog"]:hover,
+.tab-btn[data-section="changelog"].active { background: #8e44ad; color: #fff; box-shadow: 0 4px 12px rgba(142,68,173,0.3); }
+.nav-right {
+margin-left: auto;
+display: flex;
+flex-direction: column;
+align-items: center;
+gap: 6px;
+}
+.home-btn {
+padding: 10px 20px;
+border: 2px solid #34495e;
+background: #fff;
+color: #34495e;
+text-decoration: none;
+border-radius: 999px;
+font-size: 14px;
+font-weight: 600;
+font-family: inherit;
+transition: all 0.2s;
+display: inline-flex;
+align-items: center;
+gap: 6px;
+}
+.home-btn:hover {
+background: #34495e;
+color: #fff;
+box-shadow: 0 4px 12px rgba(52,73,94,0.3);
+}
+.version-badge-header {
+background: #2c3e50; color: #fff;
+padding: 4px 12px; border-radius: 999px; font-size: 11px;
+font-weight: 600; white-space: nowrap;
+font-variant-numeric: tabular-nums;
+}
+.tab-content {
+display: none; background: #fff; border: 3px solid #2c3e50;
+border-radius: 14px; overflow: hidden;
+box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+animation: pageFlip 0.3s ease-out; position: relative;
+}
+.tab-content.active { display: block; }
+.tab-content[data-section="generator"] { border-color: #2980b9; }
+.tab-content[data-section="instructions"] { border-color: #f39c12; }
+.tab-content[data-section="changelog"] { border-color: #8e44ad; }
+.tab-content > * { padding: 25px 30px; }
+@keyframes pageFlip {
+from { opacity: 0; transform: translateY(8px); }
+to { opacity: 1; transform: translateY(0); }
+}
+.section-title { margin: 0; color: #2c3e50; font-size: 20px; }
+h2.section-title { padding: 25px 30px 0 30px; }
+.generator-body { padding: 18px 30px 25px 30px; }
+label { display: block; margin-bottom: 5px; font-weight: 600; color: #2c3e50; font-size: 13px; }
+input, textarea, select {
+width: 100%; padding: 10px 12px;
+border: 1px solid #d0d7de; border-radius: 6px;
+box-sizing: border-box; font-size: 14px;
+font-family: inherit; transition: all 0.2s; background: #fff;
+}
+input:focus, textarea:focus, select:focus {
+border-color: #2c3e50; outline: none;
+box-shadow: 0 0 0 3px rgba(44,62,80,0.1);
+}
+input[type="file"] { padding: 8px 10px; font-size: 13px; color: #555; cursor: pointer; }
+input.error { border-color: #e74c3c; background: #fff5f5; }
+input.valid { border-color: #27ae60; background: #f0fdf4; }
+textarea { height: 100px; font-family: 'Consolas', 'Monaco', monospace; font-size: 13px; resize: vertical; }
+.field-label { display: block; margin-bottom: 5px; font-weight: 600; color: #2c3e50; font-size: 13px; line-height: 1.5; }
+.field-hint { color: #7f8c8d; font-size: 12px; margin-top: 6px; line-height: 1.5; }
+.info-box {
+background: #e8f4fd; border-left: 4px solid #2980b9;
+padding: 14px 16px; margin-bottom: 16px;
+font-size: 13px; color: #2c3e50; line-height: 1.6; border-radius: 6px;
+}
+.status-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; font-size: 12px; color: #2c3e50; }
+.status-pill {
+display: inline-flex; align-items: center; min-height: 24px;
+padding: 4px 10px; border: 1px solid #d0d7de; border-radius: 999px;
+background: #f8f9fb; font-weight: 600;
+}
+.status-pill.ok { border-color: #a9dfbf; background: #d5f5e3; color: #1e8449; }
+.status-pill.warn { border-color: #f8c471; background: #fdebd0; color: #b9770e; }
+.status-pill.error { border-color: #f5b7b1; background: #fadbd8; color: #c0392b; }
+.diagnostic-control {
+display: inline-flex; align-items: center; gap: 6px; min-height: 24px;
+padding: 3px 10px; border: 1px solid #d0d7de; border-radius: 999px;
+background: #f8f9fb; margin: 0; font-size: 12px; font-weight: 600;
+color: #2c3e50; cursor: pointer;
+}
+.diagnostic-control select { width: auto; min-width: 86px; padding: 2px 20px 2px 8px; border-radius: 999px; font-size: 12px; }
+.input-block {
+background: #f8f9fb; border: 1px solid #e0e6ed; border-left: 4px solid #2c3e50;
+border-radius: 8px; padding: 18px 20px; margin-bottom: 16px;
+}
+.input-block h3 { margin: 0 0 14px 0; color: #2c3e50; font-size: 16px; }
+.input-block.block-sn { border-left-color: #2980b9; }
+.input-block.block-csv { border-left-color: #3498db; }
+.input-block.block-manual { border-left-color: #27ae60; }
+.csv-controls { display: grid; grid-template-columns: 180px 1fr; gap: 12px; align-items: end; }
+.csv-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+button {
+padding: 10px 20px; border: none; border-radius: 6px;
+cursor: pointer; font-size: 14px; font-weight: 600;
+transition: all 0.2s; letter-spacing: 0.2px; font-family: inherit;
+}
+button:disabled { cursor: not-allowed; opacity: 0.65; transform: none !important; box-shadow: none !important; }
+.btn-gen { background: #27ae60; color: #fff; }
+.btn-gen:hover { background: #219653; transform: translateY(-1px); box-shadow: 0 3px 8px rgba(39,174,96,0.3); }
+.btn-gen:disabled:hover { background: #27ae60; }
+.btn-print { background: #2980b9; color: #fff; }
+.btn-print:hover { background: #2471a3; transform: translateY(-1px); box-shadow: 0 3px 8px rgba(41,128,185,0.3); }
+.btn-print:disabled:hover { background: #2980b9; }
+.btn-clear { background: #e74c3c; color: #fff; }
+.btn-clear:hover { background: #c0392b; transform: translateY(-1px); box-shadow: 0 3px 8px rgba(231,76,60,0.3); }
+.btn-import { background: #2980b9; color: #fff; }
+.btn-import:hover { background: #2471a3; transform: translateY(-1px); box-shadow: 0 3px 8px rgba(41,128,185,0.3); }
+.btn-import:disabled:hover { background: #2980b9; }
+.btn-card-add { background: #27ae60; }
+.btn-card-add:hover { background: #219653; box-shadow: 0 3px 8px rgba(39,174,96,0.3); }
+.btn-card-add:disabled:hover { background: #27ae60; }
+.buttons { display: flex; gap: 10px; margin: 20px 0 16px 0; flex-wrap: wrap; }
+.validation-summary {
+background: #fff5f5; border: 1px solid #f5b7b1; border-left: 4px solid #e74c3c;
+border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; display: none;
+}
+.validation-summary.show { display: block; }
+.validation-summary h4 { color: #c0392b; margin: 0 0 8px 0; font-size: 14px; }
+.validation-summary ul { margin: 0; padding-left: 20px; color: #c0392b; font-size: 13px; }
+.validation-summary li { margin-bottom: 4px; }
+.validation-summary.diagnostic-only { background: #e8f4fd; border-color: #aed6f1; border-left-color: #2980b9; }
+.validation-summary.diagnostic-only h4,
+.validation-summary.diagnostic-only ul { color: #2471a3; }
+.preview-section { border: 1px solid #d0d7de; border-radius: 8px; margin-top: 16px; background: #fff; overflow: hidden; }
+.preview-section summary {
+display: flex; align-items: center; gap: 8px; padding: 12px 14px;
+cursor: pointer; font-weight: 600; color: #2c3e50; background: #f8f9fb;
+border-bottom: 1px solid transparent; list-style: none; font-size: 14px;
+transition: background 0.2s;
+}
+.preview-section summary:hover { background: #e8f4fd; }
+.preview-section summary::-webkit-details-marker { display: none; }
+.preview-section summary::before { content: ">"; font-family: 'Consolas', 'Monaco', monospace; font-weight: 700; color: #2980b9; }
+.preview-section[open] summary { border-bottom-color: #d0d7de; }
+.preview-section[open] summary::before { content: "v"; }
+.preview-count { color: #7f8c8d; font-weight: 400; margin-left: auto; font-variant-numeric: tabular-nums; }
+.device-list { overflow-x: auto; }
+.device-list table { width: 100%; border-collapse: collapse; border: 1px solid #ddd; }
+.device-list th { background: #d3dce6; color: #333; font-weight: 600; border: 1px solid #ddd; padding: 9px 8px; font-size: 13px; text-align: center; }
+.device-list td { border: 1px solid #ddd; padding: 8px; font-size: 13px; text-align: center; }
+.device-list tbody tr:nth-child(even) { background: #fafafa; }
+.device-list tbody tr:hover { background: #f0f7ff; }
+.device-list .remove-btn { background: #e74c3c; color: #fff; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; }
+.device-list .remove-btn:hover { background: #c0392b; }
+/* Область печати */
+#printArea {
+display: block;
+margin: 12px;
+padding: 15px;
+border: 2px solid #2980b9;
+border-radius: 8px;
+background: #fff;
+}
+.sheet {
+display: flex;
+flex-wrap: wrap;
+gap: 3mm;
+align-content: flex-start;
+justify-content: flex-start;
+background: #f8f9fb;
+padding: 10px;
+border-radius: 6px;
+}
+/* Этикетка */
+.label {
+width: var(--lbl-w);
+height: var(--lbl-h);
+border: 1px solid #000;
+padding: 1.5mm 2mm;
+display: flex;
+flex-direction: column;
+font-family: Arial, Helvetica, sans-serif;
+overflow: hidden;
+position: relative;
+page-break-inside: avoid;
+background: #fff;
+flex: 0 0 auto;
+}
+.lbl-header {
+font-size: 8pt;
+font-weight: bold;
+margin-bottom: 1mm;
+line-height: 1.1;
+overflow: hidden;
+text-overflow: ellipsis;
+white-space: nowrap;
+}
+.lbl-body { display: flex; flex: 1; gap: 2mm; align-items: center; }
+.lbl-qr { width: 16mm; height: 16mm; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.lbl-qr img { width: 100%; height: 100%; object-fit: contain; display: block; image-rendering: pixelated; }
+.lbl-info { display: flex; flex-direction: column; justify-content: center; font-size: 7pt; line-height: 1.3; }
+.lbl-info div { margin-bottom: 0.5mm; }
+.lbl-footer {
+font-size: 8pt;
+font-weight: bold;
+margin-top: 1mm;
+border-top: 1px solid #000;
+padding-top: 1mm;
+}
+.loading { color: #2980b9; font-style: italic; font-size: 0.9em; margin: 10px 0; display: none; }
+.instruction-section {
+margin: 0 0 20px 0;
+padding: 20px 25px;
+background: #f8f9fb;
+border-radius: 8px;
+border-left: 4px solid #2c3e50;
+}
+.instruction-section:last-child { margin-bottom: 0; }
+.instruction-section h3 { color: #2c3e50; margin-top: 0; font-size: 18px; }
+.instruction-section h4 { color: #34495e; margin: 20px 0 10px 0; font-size: 15px; }
+.instruction-section p, .instruction-section ol, .instruction-section ul { line-height: 1.6; font-size: 14px; color: #555; }
+.instruction-section ol, .instruction-section ul { padding-left: 25px; }
+.instruction-section li { margin: 8px 0; }
+.ui-mockup { background: #fff; border: 2px solid #ddd; border-radius: 8px; margin: 15px 0; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+.ui-mockup-header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #fff; padding: 12px 15px; font-weight: 600; font-size: 13px; }
+.ui-mockup-content { padding: 15px; background: #fafafa; overflow-x: auto; }
+.ui-field { margin: 10px 0; padding: 10px; background: #fff; border: 1px solid #e0e0e0; border-radius: 5px; }
+.ui-field-label { font-weight: 600; color: #2c3e50; font-size: 12px; margin-bottom: 5px; display: block; }
+.ui-field-input { background: #f5f5f5; border: 1px solid #ddd; padding: 8px 10px; border-radius: 4px; font-size: 13px; color: #555; }
+.ui-button { display: inline-block; padding: 8px 16px; background: #27ae60; color: #fff; border-radius: 5px; font-size: 13px; font-weight: 600; margin: 5px 5px 5px 0; }
+.ui-button-secondary { background: #2980b9; }
+.ui-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ui-table th { background: #d3dce6; padding: 8px; border: 1px solid #bdc3c7; font-weight: 600; }
+.ui-table td { background: #fff; padding: 6px; border: 1px solid #ecf0f1; }
+.ui-highlight { background: #fff3cd; border: 2px dashed #ffc107; padding: 2px 6px; border-radius: 3px; font-weight: 600; font-size: 11px; }
+.ui-arrow { color: #e74c3c; font-weight: bold; font-size: 16px; }
+.step-number { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; background: #2c3e50; color: #fff; border-radius: 50%; font-weight: bold; font-size: 12px; margin-right: 8px; }
+.admin-code-block {
+background: #2c3e50;
+color: #ecf0f1;
+padding: 15px 20px;
+border-radius: 6px;
+font-family: 'Consolas', 'Monaco', monospace;
+font-size: 13px;
+line-height: 1.5;
+overflow-x: auto;
+margin: 15px 0;
+border-left: 4px solid #3498db;
+}
+.label-demo-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 0; }
+.label-demo-caption { font-size: 12px; color: #7f8c8d; }
+.label-demo .lbl-qr svg { width: 100%; height: 100%; display: block; }
+.changelog-container { padding: 25px 30px; }
+.changelog-header { text-align: center; margin-bottom: 30px; padding-bottom: 20px; border-bottom: 2px dashed #e0e6ed; }
+.changelog-header h2 { color: #2c3e50; font-size: 24px; margin: 0 0 8px 0; }
+.changelog-header p { color: #7f8c8d; margin: 0; font-size: 14px; }
+.timeline { position: relative; padding-left: 30px; }
+.timeline::before {
+content: ''; position: absolute; left: 8px; top: 0; bottom: 0; width: 2px;
+background: linear-gradient(180deg, #8e44ad, #2980b9, #27ae60, #f39c12);
+}
+.timeline-item {
+position: relative; margin-bottom: 20px; padding: 15px 20px;
+background: #f8f9fb; border-radius: 8px; border-left: 3px solid #8e44ad;
+transition: all 0.2s;
+}
+.timeline-item:hover { background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.08); transform: translateX(4px); }
+.timeline-item::before {
+content: ''; position: absolute; left: -28px; top: 20px;
+width: 14px; height: 14px; border-radius: 50%;
+background: #fff; border: 3px solid #8e44ad; box-shadow: 0 0 0 3px #f8f9fb;
+}
+.timeline-item.major { border-left-color: #2980b9; }
+.timeline-item.major::before { border-color: #2980b9; }
+.timeline-version { font-weight: 700; color: #2c3e50; font-size: 15px; margin-bottom: 4px; }
+.timeline-date { font-size: 12px; color: #95a5a6; margin-bottom: 8px; }
+.timeline-desc { font-size: 13px; color: #555; line-height: 1.5; margin: 0; }
+.timeline-tag {
+display: inline-block; padding: 2px 8px; border-radius: 10px;
+font-size: 10px; font-weight: 600; text-transform: uppercase; margin-left: 8px; vertical-align: middle;
+}
+.tag-current { background: #8e44ad; color: #fff; }
+.page-footer {
+margin-top: 25px; padding: 18px 24px; background: #fff;
+border: 2px solid #2c3e50; border-radius: 14px; text-align: center;
+color: #555; font-size: 13px; line-height: 1.6;
+box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+}
+.page-footer[hidden] { display: none !important; }
+.page-footer .footer-title { font-weight: 700; color: #2c3e50; margin-bottom: 4px; font-size: 14px; }
+.page-footer a { color: #2980b9; text-decoration: none; font-weight: 600; }
+.page-footer a:hover { text-decoration: underline; }
+.device-list::-webkit-scrollbar, textarea::-webkit-scrollbar, .ui-mockup-content::-webkit-scrollbar, .admin-code-block::-webkit-scrollbar { width: 10px; height: 10px; }
+.device-list::-webkit-scrollbar-track, textarea::-webkit-scrollbar-track, .ui-mockup-content::-webkit-scrollbar-track, .admin-code-block::-webkit-scrollbar-track { background: #eef2f7; border-radius: 999px; }
+.device-list::-webkit-scrollbar-thumb, textarea::-webkit-scrollbar-thumb, .ui-mockup-content::-webkit-scrollbar-thumb, .admin-code-block::-webkit-scrollbar-thumb { background: #c3ced9; border-radius: 999px; border: 2px solid #eef2f7; }
+.device-list::-webkit-scrollbar-thumb:hover, textarea::-webkit-scrollbar-thumb:hover, .ui-mockup-content::-webkit-scrollbar-thumb:hover, .admin-code-block::-webkit-scrollbar-thumb:hover { background: #9fb3c8; }
+@media (max-width: 768px) {
+.tabs-nav { flex-direction: column; gap: 8px; padding: 5px; position: relative; }
+.tab-btn { min-width: 100%; text-align: center; }
+.nav-right { margin-left: 0; margin-top: 5px; }
+.tab-content > * { padding: 20px 15px; }
+h2.section-title { padding: 20px 15px 0 15px; }
+.generator-body { padding: 15px; }
+.changelog-container { padding: 20px 15px; }
+.csv-controls { grid-template-columns: 1fr; }
+.buttons, .csv-actions { flex-direction: column; align-items: stretch; }
+.device-list table { min-width: 720px; }
+.device-list th, .device-list td { padding: 5px; font-size: 11px; }
+.timeline { padding-left: 25px; }
+.instruction-section { padding: 15px 20px; }
+.input-block { padding: 15px; }
+.ui-mockup-content { padding: 10px; }
+.admin-code-block { padding: 12px 15px; font-size: 12px; }
+}
+/* 🔑 СТИЛИ ДЛЯ ПЕЧАТИ */
+@media print {
+@page { size: A4; margin: 10mm; }
+body * { visibility: hidden; }
+#labelPreviewSection,
+#labelPreviewSection *,
+#printArea,
+#printArea * { visibility: visible; }
+.tabs-nav, .page-footer, #appVersion, #instructions, #changelog {
+display: none !important;
+visibility: hidden !important;
+}
+#generator {
+display: block !important;
+position: static !important;
+border: none !important;
+box-shadow: none !important;
+overflow: visible !important;
+animation: none !important;
+transform: none !important;
+}
+#generator > .section-title,
+#generator > .generator-body > *:not(#labelPreviewSection) { display: none !important; }
+.generator-body { padding: 0 !important; }
+#labelPreviewSection {
+display: block !important;
+border: none !important;
+margin: 0 !important;
+overflow: visible !important;
+}
+#labelPreviewSection:not([open]) > #printArea {
+display: block !important;
+}
+#labelPreviewSection summary {
+display: none !important;
+visibility: hidden !important;
+}
+#printArea {
+position: absolute;
+left: 0;
+top: 0;
+width: 100%;
+margin: 0;
+padding: 0;
+border: none;
+display: block !important;
+}
+.sheet {
+display: flex !important;
+flex-wrap: wrap !important;
+/* 🔑 Зазор 0.8 мм для вырезания ножницами */
+gap: 0.8mm !important;
+padding: 0 !important;
+background: none !important;
+}
+.label {
+display: flex !important;
+/* 🔑 Граница для линии отреза */
+border: 1px solid #000 !important;
+background: #fff !important;
+page-break-inside: avoid !important;
+break-inside: avoid !important;
+-webkit-print-color-adjust: exact !important;
+print-color-adjust: exact !important;
+}
+.lbl-qr img { display: block !important; }
+}
+</style>
 </head>
 <body>
-<div class="container">
-    <h2>🏷️ Генератор этикеток (6x3 см)</h2>
-
-    <div id="validationSummary" class="validation-summary" role="status" aria-live="polite">
-        <h4 id="validationSummaryTitle">⚠️ Обнаружены ошибки в данных:</h4>
-        <ul id="validationErrors"></ul>
-    </div>
-
-    <div class="info-box">
-        <b>Ввод:</b> загрузите CSV, вставьте CSV или добавьте одну карточку через свободный ввод. Если задан Инв. номер или SN, недостающие поля дозапрашиваются из CMDBuild.
-    </div>
-    <div class="status-bar">
-        <span id="sessionStatus" class="status-pill warn">CMDBuild: проверка сессии...</span>
-        <span id="resolveStatus" class="status-pill" role="status" aria-live="polite">Обогащение: ожидание данных</span>
-        <label class="diagnostic-control" for="diagnosticSelect">
-            <span>Диагностика</span>
-            <select id="diagnosticSelect" title="Расширенное логирование только для текущей вкладки; доступный уровень ограничивается настройкой backend">
-                <option value="">off</option>
-                <option value="Basic">Basic</option>
-                <option value="Verbose">Verbose</option>
-            </select>
-        </label>
-    </div>
-    <div class="csv-controls">
-        <div>
-            <label class="field-label" for="delimiterSelect">Разделитель</label>
-            <select id="delimiterSelect">
-                <option value="auto">Авто</option>
-                <option value="semicolon">;</option>
-                <option value="comma">,</option>
-                <option value="tab">Tab</option>
-            </select>
-        </div>
-        <div>
-            <label class="field-label" for="csvFile">CSV-файл</label>
-            <input type="file" id="csvFile" accept=".csv,text/csv">
-        </div>
-    </div>
-    <label class="field-label" for="csvInput">Вставка CSV</label>
-    <textarea id="csvInput" placeholder="Code;Description;zabbix_main_hostid;hostname;ipaddress;mgmt;serialnum;Модель&#10;C2M-CITY-20260523-ARM-001-01;АРМ 01 для Test City 001;13734;c2m-arm-city-001-01;192.168.202.35;;C2M-CITY-20260523-ARM-SN-001-01;HP 1111"></textarea>
-    <div class="field-hint">CSV-импорт заменяет текущий список устройств. Значения обязательных полей не должны быть пустыми.</div>
-    <div class="csv-actions">
-        <button class="btn-import" onclick="importCsvFromTextarea()">Импортировать CSV</button>
-    </div>
-
-    <label class="field-label" for="manualInput">Свободный ввод одной карточки</label>
-    <textarea id="manualInput" placeholder="SN&#10;C2M-CITY-20260523-SN-300&#10;Инв. номер&#10;Принтер-001"></textarea>
-    <div class="field-hint">Формат: имя атрибута на одной строке, значение на следующей. Можно также писать `SN: значение`.</div>
-    <div class="csv-actions">
-        <button class="btn-import" onclick="addManualDevice()">Добавить карточку</button>
-    </div>
-
-    <div class="buttons">
-        <button class="btn-gen" id="btnGenerate" onclick="generate()" disabled>📝 Сгенерировать этикетки</button>
-        <button class="btn-print" id="btnPrint" onclick="doPrint()" style="display:none;" disabled>🖨️ Печать</button>
-        <button class="btn-clear" onclick="clearAll()">🗑️ Очистить всё</button>
-    </div>
-
-    <details id="devicePreviewSection" class="preview-section">
-        <summary>
-            <span>Предпросмотр данных</span>
-            <span id="devicePreviewCount" class="preview-count">0 строк</span>
-        </summary>
-        <div id="deviceListContainer" class="device-list">
-            <table>
-                <thead>
-                    <tr><th>№</th><th>Инв. номер</th><th>Тип</th><th>Модель</th><th>Серийный номер</th><th>Действие</th></tr>
-                </thead>
-                <tbody id="deviceListBody"></tbody>
-            </table>
-        </div>
-    </details>
-
-    <details id="labelPreviewSection" class="preview-section">
-        <summary>
-            <span>Предпросмотр этикеток</span>
-            <span id="labelPreviewCount" class="preview-count">0 шт.</span>
-        </summary>
-        <div id="printArea">
-            <div id="loadingMsg" class="loading">Загрузка QR-кодов...</div>
-            <div class="sheet" id="sheet"></div>
-        </div>
-    </details>
+<div class="page-wrapper">
+<div class="tabs-nav">
+<button class="tab-btn active" data-section="generator" onclick="window.labelPage.switchTab('generator')">🏷️ Генератор этикеток</button>
+<button class="tab-btn" data-section="instructions" onclick="window.labelPage.switchTab('instructions')">ℹ️ Инструкция</button>
+<button class="tab-btn" data-section="changelog" onclick="window.labelPage.switchTab('changelog')">📜 История версий</button>
+<div class="nav-right">
+<a href="https://cmdb.go.gkm.ru/cmdbuild/ui/#classes/brlPhysicalCL/cards" class="home-btn" title="Вернуться на главную страницу">🏠 На главную</a>
+<span id="appVersion" class="version-badge-header" aria-label="Версия приложения">v<span data-app-version>0.0.0.0</span></span>
 </div>
-
-<div id="appVersion" class="app-version" aria-label="Версия приложения">v<span data-app-version>0.0.0.0</span></div>
+</div>
+<!-- РАЗДЕЛ ГЕНЕРАТОР ЭТИКЕТОК -->
+<div id="generator" class="tab-content active" data-section="generator">
+<h2 class="section-title">🏷️ Генератор этикеток (6x3 см)</h2>
+<div class="generator-body">
+<div id="validationSummary" class="validation-summary" role="status" aria-live="polite">
+<h4 id="validationSummaryTitle">⚠️ Обнаружены ошибки в данных:</h4>
+<ul id="validationErrors"></ul>
+</div>
+<div class="info-box">
+Вы находитесь в режиме генерирования инвентарных этикеток для ИТ оборудования в CMDBuild. Воспользуйтесь любым доступным способом ввода данных для генерации. Подробное разъяснение находится в разделе <b>«Инструкция»</b>.
+</div>
+<div class="status-bar">
+<span id="sessionStatus" class="status-pill warn">CMDBuild: проверка сессии...</span>
+<span id="resolveStatus" class="status-pill" role="status" aria-live="polite">Обогащение: ожидание данных</span>
+<label class="diagnostic-control" for="diagnosticSelect">
+<span>Диагностика</span>
+<select id="diagnosticSelect" title="Расширенное логирование только для текущей вкладки; доступный уровень ограничивается настройкой backend">
+<option value="">off</option>
+<option value="Basic">Basic</option>
+<option value="Verbose">Verbose</option>
+</select>
+</label>
+</div>
+<div class="input-block block-sn">
+<h3>📥 Вставка SN и автозаполнение данных</h3>
+<label class="field-label" for="csvInput">Вставьте серийные номера (SN) из выгрузки в поле ниже. Если номера нет в базе CMDBuild, появится ошибка.</label>
+<textarea id="csvInput" placeholder="Пример:&#10;SN&#10;CND9482710&#10;CZC1049582"></textarea>
+<div class="field-hint">В системе имеется ограничение на запросы. Не указывайте в списке более 50 SN.</div>
+</div>
+<div class="input-block block-csv">
+<h3>📄 Вставка из CSV файла</h3>
+<div class="csv-controls">
+<div>
+<label class="field-label" for="delimiterSelect">Разделитель</label>
+<select id="delimiterSelect">
+<option value="auto">Авто</option>
+<option value="semicolon">;</option>
+<option value="comma">,</option>
+<option value="tab">Tab</option>
+</select>
+</div>
+<div>
+<label class="field-label" for="csvFile">CSV-файл</label>
+<input type="file" id="csvFile" accept=".csv,text/csv">
+</div>
+</div>
+<div class="csv-actions">
+<button class="btn-import" onclick="importCsvFromTextarea()">Импортировать CSV</button>
+</div>
+</div>
+<div class="input-block block-manual">
+<h3>✍️ Свободный ввод одной карточки</h3>
+<textarea id="manualInput" aria-label="Свободный ввод одной карточки" placeholder="Скопируйте данные из карточки устройства CMDB (Ctrl+A, Ctrl+C) и вставьте их сюда (Ctrl+V)."></textarea>
+<div class="field-hint">Формат: имя атрибута на одной строке, значение на следующей. Можно также писать `SN: значение`.</div>
+<div class="csv-actions">
+<button class="btn-import btn-card-add" onclick="addManualDevice()">Добавить карточку</button>
+</div>
+</div>
+<div class="buttons">
+<button class="btn-gen" id="btnGenerate" onclick="generate()" disabled>📝 Сгенерировать этикетки</button>
+<button class="btn-print" id="btnPrint" onclick="doPrint()" style="display:none;" disabled>🖨️ Печать</button>
+<button class="btn-clear" onclick="clearAll()">🗑️ Очистить всё</button>
+</div>
+<details id="devicePreviewSection" class="preview-section">
+<summary>
+<span>Предпросмотр данных</span>
+<span id="devicePreviewCount" class="preview-count">0 строк</span>
+</summary>
+<div id="deviceListContainer" class="device-list">
+<table>
+<thead>
+<tr><th>№</th><th>Инв. номер</th><th>Тип</th><th>Модель</th><th>Серийный номер</th><th>Действие</th></tr>
+</thead>
+<tbody id="deviceListBody"></tbody>
+</table>
+</div>
+</details>
+<details id="labelPreviewSection" class="preview-section">
+<summary>
+<span>Предпросмотр этикеток</span>
+<span id="labelPreviewCount" class="preview-count">0 шт.</span>
+</summary>
+<div id="printArea">
+<div id="loadingMsg" class="loading">Загрузка QR-кодов...</div>
+<div class="sheet" id="sheet"></div>
+</div>
+</details>
+</div>
+</div>
+<!-- РАЗДЕЛ ИНСТРУКЦИЯ -->
+<div id="instructions" class="tab-content" data-section="instructions">
+<h2 class="section-title">📚 Инструкция по работе с системой</h2>
+<div class="generator-body">
+<div class="instruction-section">
+<h3>🏷️ Назначение системы</h3>
+<p>Система предназначена для генерации инвентарных этикеток размером <b>6×3 см</b> для ИТ-оборудования, состоящего на учёте в CMDBuild. Этикетка содержит QR-код с инвентарным номером, тип, модель и серийный номер устройства. Готовые этикетки выводятся на лист A4 и вырезаются по рамке.</p>
+<p>Данные для этикеток можно передать тремя способами: <b>вставка списка SN</b>, <b>импорт CSV-файла</b> или <b>свободный ввод одной карточки</b>. Все способы доступны на вкладке «Генератор этикеток».</p>
+<h4>Как выглядит этикетка:</h4>
+<div class="ui-mockup">
+<div class="ui-mockup-header">🏷️ Образец этикетки (6×3 см)</div>
+<div class="ui-mockup-content">
+<div class="label-demo-wrap">
+<div class="label label-demo">
+<div class="lbl-header">HP LaserJet Pro M404</div>
+<div class="lbl-body">
+<div class="lbl-qr">
+<svg viewBox="0 0 25 25" shape-rendering="crispEdges" aria-hidden="true"><rect width="25" height="25" fill="#fff"/><path fill="#000" d="M0 0h7v7H0z M18 0h7v7h-7z M0 18h7v7H0z"/><path fill="#fff" d="M1 1h5v5H1z M19 1h5v5h-5z M1 19h5v5H1z"/><path fill="#000" d="M2 2h3v3H2z M20 2h3v3h-3z M2 20h3v3H2z M8 6h1v1H8z M10 6h1v1h-1z M12 6h1v1h-1z M14 6h1v1h-1z M16 6h1v1h-1z M6 8h1v1H6z M6 10h1v1H6z M6 12h1v1H6z M6 14h1v1H6z M6 16h1v1H6z M16 16h5v5h-5z"/><path fill="#fff" d="M17 17h3v3h-3z"/><path fill="#000" d="M18 18h1v1h-1z M9 0h1v1H9z M12 0h1v1h-1z M15 0h1v1h-1z M10 1h1v1h-1z M13 1h1v1h-1z M16 1h1v1h-1z M9 2h1v1H9z M11 2h1v1h-1z M14 2h1v1h-1z M9 3h1v1H9z M12 3h1v1h-1z M15 3h1v1h-1z M10 4h1v1h-1z M13 4h1v1h-1z M16 4h1v1h-1z M9 5h1v1H9z M12 5h1v1h-1z M15 5h1v1h-1z M8 7h1v1H8z M11 7h1v1h-1z M14 7h1v1h-1z M17 7h1v1h-1z M20 7h1v1h-1z M23 7h1v1h-1z M1 8h1v1H1z M3 8h1v1H3z M5 8h1v1H5z M8 8h1v1H8z M10 8h1v1h-1z M13 8h1v1h-1z M16 8h1v1h-1z M19 8h1v1h-1z M22 8h1v1h-1z M24 8h1v1h-1z M0 9h1v1H0z M2 9h1v1H2z M4 9h1v1H4z M7 9h1v1H7z M9 9h1v1H9z M12 9h1v1h-1z M15 9h1v1h-1z M18 9h1v1h-1z M21 9h1v1h-1z M23 9h1v1h-1z M1 10h1v1H1z M5 10h1v1H5z M8 10h1v1H8z M11 10h1v1h-1z M14 10h1v1h-1z M17 10h1v1h-1z M20 10h1v1h-1z M24 10h1v1h-1z M3 11h1v1H3z M6 11h1v1H6z M9 11h1v1H9z M12 11h1v1h-1z M16 11h1v1h-1z M19 11h1v1h-1z M22 11h1v1h-1z M0 12h1v1H0z M2 12h1v1H2z M7 12h1v1H7z M10 12h1v1h-1z M13 12h1v1h-1z M18 12h1v1h-1z M21 12h1v1h-1z M24 12h1v1h-1z M1 13h1v1H1z M4 13h1v1H4z M8 13h1v1H8z M11 13h1v1h-1z M15 13h1v1h-1z M17 13h1v1h-1z M20 13h1v1h-1z M23 13h1v1h-1z M3 14h1v1H3z M6 14h1v1H6z M9 14h1v1H9z M12 14h1v1h-1z M14 14h1v1h-1z M19 14h1v1h-1z M22 14h1v1h-1z M0 15h1v1H0z M5 15h1v1H5z M8 15h1v1H8z M10 15h1v1h-1z M13 15h1v1h-1z M16 15h1v1h-1z M18 15h1v1h-1z M21 15h1v1h-1z M24 15h1v1h-1z M2 16h1v1H2z M7 16h1v1H7z M11 16h1v1h-1z M14 16h1v1h-1z M22 16h1v1h-1z M24 16h1v1h-1z M1 17h1v1H1z M4 17h1v1H4z M9 17h1v1H9z M12 17h1v1h-1z M15 17h1v1h-1z M22 17h1v1h-1z M8 18h1v1H8z M10 18h1v1h-1z M13 18h1v1h-1z M22 18h1v1h-1z M24 18h1v1h-1z M9 19h1v1H9z M12 19h1v1h-1z M14 19h1v1h-1z M21 19h1v1h-1z M23 19h1v1h-1z M10 20h1v1h-1z M13 20h1v1h-1z M15 20h1v1h-1z M22 20h1v1h-1z M24 20h1v1h-1z M8 21h1v1H8z M11 21h1v1h-1z M14 21h1v1h-1z M17 21h1v1h-1z M20 21h1v1h-1z M23 21h1v1h-1z M9 22h1v1H9z M12 22h1v1h-1z M16 22h1v1h-1z M19 22h1v1h-1z M22 22h1v1h-1z M8 23h1v1H8z M11 23h1v1h-1z M14 23h1v1h-1z M18 23h1v1h-1z M21 23h1v1h-1z M24 23h1v1h-1z M9 24h1v1H9z M13 24h1v1h-1z M16 24h1v1h-1z M20 24h1v1h-1z M23 24h1v1h-1z"/></svg>
+</div>
+<div class="lbl-info">
+<div><b>Принтер</b></div>
+<div>SN: CND9482710</div>
+</div>
+</div>
+<div class="lbl-footer">Инв.Н:000012345</div>
+</div>
+<div class="label-demo-caption">Образец этикетки в реальном размере — QR-код иллюстративный</div>
+</div>
+</div>
+</div>
+<ul>
+<li><b>Верхняя строка</b> — модель устройства;</li>
+<li><b>QR-код</b> — инвентарный номер для сканирования;</li>
+<li><b>Тип и SN</b> — тип оборудования и серийный номер;</li>
+<li><b>Нижняя строка</b> — «Инв.Н:» и инвентарный номер; рамка служит линией отреза.</li>
+</ul>
+</div>
+<div class="instruction-section">
+<h3>📥 Способ 1: Вставка SN и автозаполнение данных</h3>
+<p>Самый быстрый способ: вставьте список серийных номеров — система сама найдёт устройства в CMDBuild и заполнит инвентарный номер, тип и модель.</p>
+<div class="ui-mockup">
+<div class="ui-mockup-header">📥 Вставка SN и автозаполнение данных</div>
+<div class="ui-mockup-content">
+<div class="ui-field">
+<span class="ui-field-label">Поле ввода</span>
+<div class="ui-field-input" style="font-family:'Consolas','Monaco',monospace">SN<br>CND9482710<br>CZC1049582 <span class="ui-highlight">по одному SN на строку</span></div>
+</div>
+<div style="margin-top:10px;padding:8px;background:#fff;border:1px solid #ddd;border-radius:4px;font-size:11px;color:#7f8c8d">
+⚠️ В системе действует ограничение на запросы: не указывайте в списке более <b>50 SN</b>.
+</div>
+</div>
+</div>
+<ol>
+<li><span class="step-number">1</span> <b>Скопируйте список SN</b> из выгрузки (например, из Excel или отчёта).</li>
+<li><span class="step-number">2</span> <b>Вставьте список в поле первого блока</b> — по одному SN на строку. Заголовок «SN» распознаётся автоматически.</li>
+<li><span class="step-number">3</span> <b>Дождитесь автоимпорта:</b> обработка запускается автоматически после вставки, статус покажет «Обогащение: N строк».</li>
+<li><span class="step-number">4</span> <b>Проверьте ошибки:</b> если SN нет в базе CMDBuild, появится сообщение в красном блоке — такой номер нужно проверить или исключить из списка.</li>
+<li><span class="step-number">5</span> <b>Откройте «Предпросмотр данных»</b> и убедитесь, что все поля заполнены.</li>
+</ol>
+</div>
+<div class="instruction-section">
+<h3>📄 Способ 2: Вставка из CSV файла</h3>
+<p>Подходит для выгрузок с несколькими колонками. <b>Импорт CSV заменяет текущий список устройств.</b></p>
+<div class="ui-mockup">
+<div class="ui-mockup-header">📄 Вставка из CSV файла</div>
+<div class="ui-mockup-content">
+<div class="ui-field">
+<span class="ui-field-label">Разделитель</span>
+<div class="ui-field-input">Авто <span class="ui-highlight">рекомендуется</span></div>
+</div>
+<div class="ui-field">
+<span class="ui-field-label">CSV-файл</span>
+<div class="ui-field-input">Выгрузка_CMDB.csv</div>
+</div>
+<div style="margin-top:15px">
+<span class="ui-button ui-button-secondary">Импортировать CSV</span>
+</div>
+</div>
+</div>
+<ol>
+<li><span class="step-number">1</span> <b>Выберите разделитель:</b> «Авто» — система определит его сама (<code>;</code> <code>,</code> <code>Tab</code>).</li>
+<li><span class="step-number">2</span> <b>Выберите CSV-файл</b> — его содержимое загрузится в поле ввода и импортируется автоматически.</li>
+<li><span class="step-number">3</span> <b>Кнопка «Импортировать CSV»</b> повторно запускает импорт данных из поля ввода.</li>
+<li><span class="step-number">4</span> <b>Проверьте результат</b> в «Предпросмотре данных».</li>
+</ol>
+<h4>Поддерживаемые колонки:</h4>
+<table class="ui-table">
+<tr><th>Поле</th><th>Примеры названий колонок</th></tr>
+<tr><td>Инв. номер</td><td>Code, Инв. номер, Инвентарный номер, InventoryId</td></tr>
+<tr><td>Модель</td><td>Модель, ModelName, Тип/Модель</td></tr>
+<tr><td>Тип</td><td>Тип, Группа модели, Производитель</td></tr>
+<tr><td>SN</td><td>SN, serialnum, Серийный номер, FactorySN</td></tr>
+</table>
+<p>Пример содержимого CSV-файла:</p>
+<div class="admin-code-block">Code;Модель;Тип;SN<br>000012345;HP LaserJet Pro M404;Принтер;CND9482710</div>
+<p>Кодировка UTF-8 и Windows-1251 определяется автоматически. Значения обязательных полей не должны быть пустыми.</p>
+</div>
+<div class="instruction-section">
+<h3>✍️ Способ 3: Свободный ввод одной карточки</h3>
+<p>Способ для добавления одного устройства вручную. В отличие от CSV, карточка <b>добавляется к текущему списку</b>, а не заменяет его.</p>
+<div class="ui-mockup">
+<div class="ui-mockup-header">✍️ Свободный ввод одной карточки</div>
+<div class="ui-mockup-content">
+<div class="ui-field">
+<span class="ui-field-label">Поле ввода</span>
+<div class="ui-field-input" style="font-family:'Consolas','Monaco',monospace">Инв. номер<br>000012345<br>Серийный номер<br>CND9482710<br>Модель<br>HP LaserJet Pro M404 <span class="ui-highlight">Ctrl+A → Ctrl+C → Ctrl+V</span></div>
+</div>
+<div style="margin-top:15px">
+<span class="ui-button">Добавить карточку</span>
+</div>
+</div>
+</div>
+<ol>
+<li><span class="step-number">1</span> <b>Откройте карточку устройства</b> в CMDBuild.</li>
+<li><span class="step-number">2</span> <b>Скопируйте данные карточки:</b> Ctrl+A, затем Ctrl+C.</li>
+<li><span class="step-number">3</span> <b>Вставьте их в поле третьего блока:</b> Ctrl+V.</li>
+<li><span class="step-number">4</span> <b>Нажмите «Добавить карточку»</b> — устройство появится в списке.</li>
+</ol>
+<p>Формат: имя атрибута на одной строке, значение на следующей. Поддерживается и запись «SN: значение». Если указаны Инв. номер или SN, недостающие поля дозапрашиваются из CMDBuild.</p>
+</div>
+<div class="instruction-section">
+<h3>📝 Генерация, предпросмотр и печать</h3>
+<div class="ui-mockup">
+<div class="ui-mockup-header">📝 Кнопки управления</div>
+<div class="ui-mockup-content">
+<span class="ui-button">📝 Сгенерировать этикетки</span>
+<span class="ui-arrow">→</span>
+<span class="ui-button ui-button-secondary">🖨️ Печать</span>
+<span class="ui-button" style="background:#e74c3c">🗑️ Очистить всё</span>
+</div>
+</div>
+<ol>
+<li><span class="step-number">1</span> <b>Нажмите «Сгенерировать этикетки»</b> — кнопка активна, когда данные загружены и ошибок нет.</li>
+<li><span class="step-number">2</span> <b>Дождитесь загрузки QR-кодов:</b> на кнопке печати отображается счётчик «⏳ QR (n/N)».</li>
+<li><span class="step-number">3</span> <b>Откройте «Предпросмотр этикеток»</b> и проверьте результат в реальном размере.</li>
+<li><span class="step-number">4</span> <b>Нажмите «Печать».</b> В диалоге печати выберите бумагу <b>A4</b> и масштаб <b>100%</b> (без подгонки к странице).</li>
+<li><span class="step-number">5</span> <b>Вырежьте этикетки по рамке</b> — между ними предусмотрен зазор 0,8 мм.</li>
+</ol>
+<h4>Предпросмотр:</h4>
+<ul>
+<li><b>«Предпросмотр данных»</b> — таблица загруженных устройств; кнопка «Удалить» убирает строку из списка.</li>
+<li><b>«Предпросмотр этикеток»</b> — готовые этикетки; счётчики показывают количество строк и этикеток.</li>
+</ul>
+<p>Кнопка <b>«Очистить всё»</b> сбрасывает поля ввода, список устройств и предпросмотры.</p>
+</div>
+<div class="instruction-section">
+<h3>⚠️ Важные правила и ограничения</h3>
+<ul>
+<li><b>Не более 50 SN:</b> в системе действует ограничение на запросы к CMDBuild.</li>
+<li><b>Обязательные поля:</b> Инв. номер, Тип, Модель, SN — без них этикетка не формируется. При наличии Инв. номера или SN остальные поля заполняются автоматически.</li>
+<li><b>Ошибки блокируют генерацию:</b> исправьте данные и повторите ввод либо нажмите «Очистить всё» и начните заново.</li>
+<li><b>CSV заменяет список, карточка добавляется:</b> учитывайте это при комбинировании способов ввода.</li>
+<li><b>Нужна сессия CMDBuild:</b> автозаполнение работает только при активной сессии в том же браузере.</li>
+<li><b>Печать в масштабе 100%:</b> иначе размер этикеток 6×3 см будет искажён.</li>
+</ul>
+</div>
+<div class="instruction-section">
+<h3>📡 Статусы системы</h3>
+<p>Строка статусов над блоками ввода показывает состояние подключения и обработки данных.</p>
+<table class="ui-table">
+<tr><th>Статус</th><th>Что означает</th><th>Что делать</th></tr>
+<tr><td>CMDBuild: сессия активна</td><td>Подключение есть, автозаполнение работает</td><td>Ничего</td></tr>
+<tr><td>CMDBuild: нужна сессия</td><td>Нет активной сессии CMDBuild</td><td>Войдите в CMDBuild в этом же браузере и обновите страницу (F5)</td></tr>
+<tr><td>CMDBuild: offline/static режим</td><td>Страница открыта вне CMDBuild</td><td>Откройте страницу из CMDBuild</td></tr>
+<tr><td>Обогащение: запрос к CMDBuild</td><td>Идёт дозапрос недостающих полей</td><td>Дождитесь завершения</td></tr>
+<tr><td>Обогащение: N строк</td><td>Данные обработаны</td><td>Проверьте предпросмотр</td></tr>
+<tr><td>Обогащение: недоступно</td><td>Запрос к CMDBuild не выполнен</td><td>Проверьте сессию и повторите ввод</td></tr>
+</table>
+<p>Переключатель <b>«Диагностика»</b> предназначен для расширенного логирования по просьбе администратора. В обычном режиме оставьте значение «off».</p>
+</div>
+</div>
+</div>
+<!-- РАЗДЕЛ CHANGELOG -->
+<div id="changelog" class="tab-content" data-section="changelog">
+<div class="changelog-container">
+<div class="changelog-header">
+<h2>📜 История развития системы</h2>
+<p>Генератор инвентарных этикеток для ИТ-оборудования CMDBuild</p>
+</div>
+<div class="timeline">
+<div class="timeline-item major">
+<div class="timeline-version">v<span data-app-version>0.0.0.0</span> <span class="timeline-tag tag-current">Текущая</span></div>
+<div class="timeline-date">22.12.2026</div>
+<p class="timeline-desc">Единое оформление с системой «IT Запчасти»: вкладки «Генератор этикеток», «Инструкция», «История версий». Ввод данных разделён на три блока: «Вставка SN и автозаполнение данных», «Вставка из CSV файла», «Свободный ввод одной карточки». Логика генерации, обогащения через CMDBuild и печати не изменена.</p>
+</div>
+</div>
+</div>
+</div>
 <div id="pageFooter" class="page-footer">
-    <div class="footer-title" data-footer-title>Разработано Департаментом информационных технологий</div>
-    <div><span data-footer-text>Предложения и замечания направлять на почту:</span> <a data-footer-email href="mailto:ritm.all@gkm.ru?subject=%D0%9F%D1%80%D0%B5%D0%B4%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F%20%D0%BF%D0%BE%20CMDBuild%20Label">ritm.all@gkm.ru</a></div>
+<div class="footer-title" data-footer-title>Разработано Департаментом информационных технологий</div>
+<div><span data-footer-text>Предложения и замечания направлять на почту:</span> <a data-footer-email href="mailto:ritm.all@gkm.ru?subject=%D0%9F%D1%80%D0%B5%D0%B4%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F%20%D0%BF%D0%BE%20CMDBuild%20Label">ritm.all@gkm.ru</a></div>
+</div>
 </div>
 <script id="footerConfig" type="application/json" data-footer-config=""></script>
 <script id="labelConfig" type="application/json" data-label-config=""></script>
-
 <script>
 function decodeBase64UrlJson(encoded) {
-    if (!encoded) return null;
-    try {
-        const normalized = String(encoded).replace(/-/g, '+').replace(/_/g, '/');
-        const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
-        const bytes = Uint8Array.from(atob(padded), char => char.charCodeAt(0));
-        return JSON.parse(new TextDecoder().decode(bytes));
-    } catch (error) {
-        return null;
-    }
+if (!encoded) return null;
+try {
+const normalized = String(encoded).replace(/-/g, '+').replace(/_/g, '/');
+const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
+const bytes = Uint8Array.from(atob(padded), char => char.charCodeAt(0));
+return JSON.parse(new TextDecoder().decode(bytes));
+} catch (error) {
+return null;
 }
-
+}
 function decodeFooterConfig(encoded) {
-    return decodeBase64UrlJson(encoded);
+return decodeBase64UrlJson(encoded);
 }
-
 function applyFooterConfig() {
-    const configNode = document.getElementById('footerConfig');
-    const footer = document.getElementById('pageFooter');
-    if (!configNode || !footer) return;
-    const config = decodeFooterConfig(configNode.getAttribute('data-footer-config'));
-    if (!config) return;
-
-    const title = footer.querySelector('[data-footer-title]');
-    const text = footer.querySelector('[data-footer-text]');
-    const email = footer.querySelector('[data-footer-email]');
-    footer.hidden = config.enabled === false;
-    if (title) title.textContent = config.title || '';
-    if (text) text.textContent = config.text || '';
-    if (email) {
-        const address = config.email || '';
-        email.textContent = address;
-        if (address) {
-            email.setAttribute('href', 'mailto:' + address + '?subject=' + encodeURIComponent(config.subject || ''));
-            email.hidden = false;
-        } else {
-            email.removeAttribute('href');
-            email.hidden = true;
-        }
-    }
+const configNode = document.getElementById('footerConfig');
+const footer = document.getElementById('pageFooter');
+if (!configNode || !footer) return;
+const config = decodeFooterConfig(configNode.getAttribute('data-footer-config'));
+if (!config) return;
+const title = footer.querySelector('[data-footer-title]');
+const text = footer.querySelector('[data-footer-text]');
+const email = footer.querySelector('[data-footer-email]');
+footer.hidden = config.enabled === false;
+if (title) title.textContent = config.title || '';
+if (text) text.textContent = config.text || '';
+if (email) {
+const address = config.email || '';
+email.textContent = address;
+if (address) {
+email.setAttribute('href', 'mailto:' + address + '?subject=' + encodeURIComponent(config.subject || ''));
+email.hidden = false;
+} else {
+email.removeAttribute('href');
+email.hidden = true;
 }
-
+}
+}
 applyFooterConfig();
-
 const REQUIRED_FIELDS = ['inv', 'model', 'type', 'sn'];
 const FIELD_LABELS = {
-    inv: 'Инв. номер',
-    model: 'Тип/Модель',
-    type: 'Тип',
-    sn: 'Серийный номер'
+inv: 'Инв. номер',
+model: 'Тип/Модель',
+type: 'Тип',
+sn: 'Серийный номер'
 };
 const OPTIONAL_FIELDS = ['lookupKey'];
 const DELIMITERS = { semicolon: ';', comma: ',', tab: '\t' };
 const HEADER_ALIASES = {
-    inv: ['Инв. номер', 'Инвентарный номер', 'Инв номер', 'InventoryId', 'AssetInventoryNumber', 'AssetInventoryNo', 'Code', 'code', 'invnet', 'inv', 'inventory', 'inventoryNumber', 'inventoryNo', 'assetTag', 'assetNumber'],
-    model: ['Тип/Модель', 'Тип / Модель', 'Тип модель', 'Модель', 'ModelName', 'Model', 'model', 'typeModel', 'deviceModel'],
-    type: ['Тип', 'Группа модели', 'Группа', 'Производитель', 'Класс', 'class', 'cls', 'type', 'category', '_type'],
-    sn: ['SN', 'S/N', 'Серийный номер', 'serial', 'serialnum', 'SerialNum', 'serialNumber', 'serialNo', 'serial_num', 'FactorySN', 'Заводской номер', 'серийный']
+inv: ['Инв. номер', 'Инвентарный номер', 'Инв номер', 'InventoryId', 'AssetInventoryNumber', 'AssetInventoryNo', 'Code', 'code', 'invnet', 'inv', 'inventory', 'inventoryNumber', 'inventoryNo', 'assetTag', 'assetNumber'],
+model: ['Тип/Модель', 'Тип / Модель', 'Тип модель', 'Модель', 'ModelName', 'Model', 'model', 'typeModel', 'deviceModel'],
+type: ['Тип', 'Группа модели', 'Группа', 'Производитель', 'Класс', 'class', 'cls', 'type', 'category', '_type'],
+sn: ['SN', 'S/N', 'Серийный номер', 'serial', 'serialnum', 'SerialNum', 'serialNumber', 'serialNo', 'serial_num', 'FactorySN', 'Заводской номер', 'серийный']
 };
 const HEADER_ALIAS_PRIORITY = {
-    inv: {
-        'Инв. номер': 100,
-        'Инвентарный номер': 100,
-        'Инв номер': 95,
-        InventoryId: 95,
-        AssetInventoryNumber: 95,
-        AssetInventoryNo: 95,
-        invnet: 80,
-        Code: 10,
-        code: 10
-    },
-    model: {
-        'Модель': 100,
-        ModelName: 95,
-        'Тип/Модель': 90,
-        'Тип / Модель': 90,
-        'Тип модель': 90
-    },
-    sn: {
-        SN: 100,
-        'S/N': 100,
-        serialnum: 95,
-        SerialNum: 95,
-        SerialNumber: 95,
-        serialNumber: 95,
-        FactorySN: 95,
-        'Серийный номер': 95,
-        'Заводской номер': 90
-    },
-    type: {
-        'Тип': 100,
-        'Группа модели': 90,
-        'Группа': 90,
-        'Производитель': 90,
-        'Класс': 20
-    }
+inv: {
+'Инв. номер': 100,
+'Инвентарный номер': 100,
+'Инв номер': 95,
+InventoryId: 95,
+AssetInventoryNumber: 95,
+AssetInventoryNo: 95,
+invnet: 80,
+Code: 10,
+code: 10
+},
+model: {
+'Модель': 100,
+ModelName: 95,
+'Тип/Модель': 90,
+'Тип / Модель': 90,
+'Тип модель': 90
+},
+sn: {
+SN: 100,
+'S/N': 100,
+serialnum: 95,
+SerialNum: 95,
+SerialNumber: 95,
+serialNumber: 95,
+FactorySN: 95,
+'Серийный номер': 95,
+'Заводской номер': 90
+},
+type: {
+'Тип': 100,
+'Группа модели': 90,
+'Группа': 90,
+'Производитель': 90,
+'Класс': 20
+}
 };
 const API_BASE = '/cmdbuild/custom-api/labels';
 const MAX_DIAGNOSTIC_MESSAGES = 60;
 const QR_VERSION_SPECS = [
-    { version: 1, size: 21, dataCodewords: 19, ecCodewords: 7, blocks: [19], alignment: [] },
-    { version: 2, size: 25, dataCodewords: 34, ecCodewords: 10, blocks: [34], alignment: [6, 18] },
-    { version: 3, size: 29, dataCodewords: 55, ecCodewords: 15, blocks: [55], alignment: [6, 22] },
-    { version: 4, size: 33, dataCodewords: 80, ecCodewords: 20, blocks: [80], alignment: [6, 26] },
-    { version: 5, size: 37, dataCodewords: 108, ecCodewords: 26, blocks: [108], alignment: [6, 30] },
-    { version: 6, size: 41, dataCodewords: 136, ecCodewords: 18, blocks: [68, 68], alignment: [6, 34] },
-    { version: 7, size: 45, dataCodewords: 156, ecCodewords: 20, blocks: [78, 78], alignment: [6, 22, 38] },
-    { version: 8, size: 49, dataCodewords: 194, ecCodewords: 24, blocks: [97, 97], alignment: [6, 24, 42] },
-    { version: 9, size: 53, dataCodewords: 232, ecCodewords: 30, blocks: [116, 116], alignment: [6, 26, 46] }
+{ version: 1, size: 21, dataCodewords: 19, ecCodewords: 7, blocks: [19], alignment: [] },
+{ version: 2, size: 25, dataCodewords: 34, ecCodewords: 10, blocks: [34], alignment: [6, 18] },
+{ version: 3, size: 29, dataCodewords: 55, ecCodewords: 15, blocks: [55], alignment: [6, 22] },
+{ version: 4, size: 33, dataCodewords: 80, ecCodewords: 20, blocks: [80], alignment: [6, 26] },
+{ version: 5, size: 37, dataCodewords: 108, ecCodewords: 26, blocks: [108], alignment: [6, 30] },
+{ version: 6, size: 41, dataCodewords: 136, ecCodewords: 18, blocks: [68, 68], alignment: [6, 34] },
+{ version: 7, size: 45, dataCodewords: 156, ecCodewords: 20, blocks: [78, 78], alignment: [6, 22, 38] },
+{ version: 8, size: 49, dataCodewords: 194, ecCodewords: 24, blocks: [97, 97], alignment: [6, 24, 42] },
+{ version: 9, size: 53, dataCodewords: 232, ecCodewords: 30, blocks: [116, 116], alignment: [6, 26, 46] }
 ];
 const ALIAS_LOOKUP = buildAliasLookup();
 const GF_EXP = [];
 const GF_LOG = [];
 const RS_DIVISOR_CACHE = {};
-
 let deviceList = [];
 let validationErrors = [];
 let diagnosticMessages = [];
@@ -463,1641 +836,1466 @@ let lastImportedCsvText = '';
 let csrfToken = '';
 let resolving = false;
 let deviceStateRevision = 0;
-
 initializeGaloisField();
 initialize();
-
 function initialize() {
-    const csvInput = document.getElementById('csvInput');
-    csvInput.addEventListener('input', scheduleCsvAutoImport);
-    csvInput.addEventListener('paste', scheduleCsvAutoImport);
-    document.getElementById('csvFile').addEventListener('change', handleCsvFileChange);
-    initializeDiagnosticsControl();
-    checkBackendSession();
-    updateDevicePreviewState();
-    updateLabelPreviewState();
-    updateActionState();
+const csvInput = document.getElementById('csvInput');
+csvInput.addEventListener('input', scheduleCsvAutoImport);
+csvInput.addEventListener('paste', scheduleCsvAutoImport);
+document.getElementById('csvFile').addEventListener('change', handleCsvFileChange);
+initializeDiagnosticsControl();
+checkBackendSession();
+updateDevicePreviewState();
+updateLabelPreviewState();
+updateActionState();
 }
-
 function initializeDiagnosticsControl() {
-    const select = document.getElementById('diagnosticSelect');
-    if (!select) return;
-    select.value = getDebugLevel();
-    select.addEventListener('change', () => {
-        const value = select.value === 'Basic' || select.value === 'Verbose' ? select.value : '';
-        if (value) sessionStorage.setItem('cmdb2labelDebug', value);
-        else sessionStorage.removeItem('cmdb2labelDebug');
-        clearDiagnosticMessages();
-        console.info('[cmdb2label]', 'diagnostic_mode_changed', { mode: value || 'off' });
-    });
-}
-
-function bumpDeviceStateRevision() {
-    deviceStateRevision += 1;
-    return deviceStateRevision;
-}
-
-function isCurrentDeviceStateRevision(revision) {
-    return revision === deviceStateRevision;
-}
-
-async function importCsvFromTextarea() {
-    await importCsvFromTextareaNow('Вставка CSV');
-}
-
-function scheduleCsvAutoImport() {
-    clearTimeout(csvImportTimer);
-    csvImportTimer = setTimeout(() => {
-        importCsvFromTextareaNow('Автоимпорт CSV').catch(error => {
-            setValidationErrors([{ row: 'CSV', field: 'CMDBuild', message: error.message }]);
-        });
-    }, 200);
-}
-
-async function importCsvFromTextareaNow(sourceName) {
-    clearTimeout(csvImportTimer);
-    const csvText = document.getElementById('csvInput').value;
-    await importCsvText(csvText, sourceName);
-    lastImportedCsvText = stripBom(csvText || '');
-}
-
-function handleCsvFileChange(e) {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-        const text = decodeCsvBuffer(reader.result);
-        document.getElementById('csvInput').value = text;
-        importCsvText(text, file.name || 'CSV-файл')
-            .then(() => {
-                lastImportedCsvText = stripBom(text || '');
-            })
-            .catch(error => {
-                setValidationErrors([{ row: 'CSV-файл', field: 'CMDBuild', message: error.message }]);
-            });
-    };
-    reader.onerror = () => {
-        setValidationErrors([{ row: 'CSV-файл', field: 'Файл', message: 'Не удалось прочитать файл' }]);
-        diag('Basic', 'csv_file_read_failed', { source: 'file' });
-    };
-    reader.readAsArrayBuffer(file);
-}
-
-function decodeCsvBuffer(buffer) {
-    const utf8Text = new TextDecoder('utf-8').decode(buffer);
-    if (!utf8Text.includes('\uFFFD')) return utf8Text;
-
-    try {
-        const cp1251Text = new TextDecoder('windows-1251').decode(buffer);
-        return countReplacementChars(cp1251Text) <= countReplacementChars(utf8Text) ? cp1251Text : utf8Text;
-    } catch (err) {
-        return utf8Text;
-    }
-}
-
-function countReplacementChars(text) {
-    return (text.match(/\uFFFD/g) || []).length;
-}
-
-async function importCsvText(rawText, sourceName) {
-    const operationRevision = bumpDeviceStateRevision();
-    const text = stripBom(rawText || '');
-    const errors = [];
-    let rows = [];
-    let delimiterInfo;
-
-    resetGeneratedLabels();
-    clearDiagnosticMessages();
-
-    if (!text.trim()) {
-        deviceList = [];
-        updateDeviceList();
-        setResolving(false, 'Обогащение: ожидание данных', '');
-        setValidationErrors([]);
-        diag('Basic', 'csv_import', { source: getDiagnosticSourceType(sourceName), rows: 0, validRows: 0, errorRows: 0 });
-        return;
-    }
-
-    try {
-        delimiterInfo = resolveCsvDelimiter(text);
-        rows = parseCsv(text, delimiterInfo.char);
-    } catch (err) {
-        deviceList = [];
-        updateDeviceList();
-        setResolving(false, 'Обогащение: ожидание данных', 'warn');
-        setValidationErrors([{ row: 'CSV', field: 'Формат', message: err.message }]);
-        diag('Basic', 'csv_import_failed', { source: getDiagnosticSourceType(sourceName), reason: 'parse_error' });
-        return;
-    }
-
-    if (!rows.length || isBlankRow(rows[0])) {
-        deviceList = [];
-        updateDeviceList();
-        setResolving(false, 'Обогащение: ожидание данных', 'warn');
-        setValidationErrors([{ row: 'CSV', field: 'Заголовок', message: 'Не найдена строка заголовков' }]);
-        diag('Basic', 'csv_import_failed', { source: getDiagnosticSourceType(sourceName), reason: 'missing_header' });
-        return;
-    }
-
-    rows[0][0] = stripBom(rows[0][0] || '');
-    const singleColumn = isSingleColumnCsv(rows);
-    const headerResult = singleColumn ? mapSingleColumnCsv(rows) : mapCsvHeaders(rows[0]);
-    diag('Basic', 'csv_headers_mapped', {
-        delimiter: delimiterInfo.label,
-        singleColumnMode: singleColumn ? 'yes' : 'no',
-        headerMapping: headerResult.mapping || {},
-        missingFields: headerResult.errors.map(error => error.field)
-    });
-    errors.push(...headerResult.errors);
-
-    const importedDevices = [];
-    if (!headerResult.errors.length) {
-        const dataRows = singleColumn
-            ? headerResult.rows
-            : rows.slice(1)
-                .map((row, index) => ({ row, rowNumber: index + 2 }))
-                .filter(item => !isBlankRow(item.row));
-
-        dataRows.forEach(item => {
-            const result = validateCsvRow(item.row, headerResult.mapping, item.rowNumber);
-            if (result.errors.length) {
-                errors.push(...result.errors);
-                diag('Verbose', 'csv_row_invalid', {
-                    row: item.rowNumber,
-                    fields: result.errors.map(error => error.field)
-                });
-                return;
-            }
-
-            importedDevices.push(result.device);
-            diag('Verbose', 'csv_row_valid', {
-                row: item.rowNumber,
-                valueLengths: getDeviceValueLengths(result.device)
-            });
-        });
-    }
-
-    if (!importedDevices.length && !errors.length) {
-        errors.push({ row: 'CSV', field: 'Данные', message: 'Нет строк с устройствами' });
-    }
-
-    await applyResolvedDevices(importedDevices, {
-        replace: true,
-        sourceName,
-        baseErrors: errors,
-        revision: operationRevision,
-        diagnosticContext: buildImportDiagnosticContext(sourceName, delimiterInfo, headerResult, rows, importedDevices, errors)
-    });
-    diag('Basic', 'csv_import', {
-        source: getDiagnosticSourceType(sourceName),
-        delimiter: delimiterInfo.label,
-        rows: Math.max(rows.length - 1, 0),
-        validRows: importedDevices.length,
-        errorRows: errors.length
-    });
-}
-
-function buildImportDiagnosticContext(sourceName, delimiterInfo, headerResult, rows, devices, errors) {
-    return {
-        source: getDiagnosticSourceType(sourceName),
-        delimiter: delimiterInfo && delimiterInfo.label ? delimiterInfo.label : '',
-        singleColumnMode: headerResult && headerResult.mapping ? headerResult.mapping.__singleColumnMode || '' : '',
-        rowCount: Array.isArray(rows) ? Math.max(rows.length - 1, 0) : 0,
-        validDeviceCount: Array.isArray(devices) ? devices.length : 0,
-        missingFields: summarizeMissingFields(errors),
-        headerMapping: summarizeHeaderMapping(headerResult && headerResult.mapping)
-    };
-}
-
-function getDiagnosticSourceType(sourceName) {
-    const value = String(sourceName || '').trim().toLowerCase();
-    if (!value) return 'unknown';
-    if (value.includes('свобод')) return 'manual';
-    if (value.includes('авто')) return 'auto';
-    if (value.includes('встав') || value.includes('textarea')) return 'textarea';
-    return 'file';
-}
-
-function summarizeHeaderMapping(mapping) {
-    const result = {};
-    if (!mapping || !mapping.__headers) return result;
-    REQUIRED_FIELDS.concat(OPTIONAL_FIELDS).forEach(field => {
-        if (mapping[field] !== undefined && mapping.__headers[mapping[field]] !== undefined) {
-            result[field] = String(mapping.__headers[mapping[field]] || '').trim();
-        }
-    });
-    return result;
-}
-
-function summarizeMissingFields(errors) {
-    const fields = [];
-    (errors || []).forEach(error => {
-        const field = String(error && error.field || '').trim();
-        if (field && !fields.includes(field)) fields.push(field);
-    });
-    return fields;
-}
-
-function isSingleColumnCsv(rows) {
-    const nonBlankRows = rows.filter(row => !isBlankRow(row));
-    return Boolean(nonBlankRows.length) && nonBlankRows.every(row => row.length <= 1);
-}
-
-function mapSingleColumnCsv(rows) {
-    const firstValue = String(rows[0] && rows[0][0] || '').trim();
-    const match = getAliasMatch(firstValue);
-    const field = match && ['inv', 'sn'].includes(match.field) ? match.field : 'lookupKey';
-    const startsWithHeader = field !== 'lookupKey';
-    const mapping = { [field]: 0 };
-    const dataRows = [];
-
-    rows.forEach((row, index) => {
-        if (startsWithHeader && index === 0) return;
-        if (isBlankRow(row)) return;
-        dataRows.push({ row, rowNumber: index + 1 });
-    });
-
-    Object.defineProperty(mapping, '__headers', {
-        value: startsWithHeader ? [firstValue] : ['lookupKey'],
-        enumerable: false
-    });
-    Object.defineProperty(mapping, '__singleColumnMode', {
-        value: field,
-        enumerable: false
-    });
-    return { mapping, rows: dataRows, errors: [] };
-}
-
-function resolveCsvDelimiter(text) {
-    const selected = document.getElementById('delimiterSelect').value;
-    if (selected === 'auto') return detectDelimiter(text);
-    return { char: DELIMITERS[selected], label: selected };
-}
-
-function detectDelimiter(text) {
-    const headerLine = getHeaderLine(text);
-    const candidates = [
-        { char: ';', label: 'semicolon' },
-        { char: ',', label: 'comma' },
-        { char: '\t', label: 'tab' }
-    ];
-    let best = null;
-
-    candidates.forEach(candidate => {
-        const row = parseCsv(headerLine, candidate.char)[0] || [];
-        const score = row.length;
-        if (!best || score > best.score) best = { ...candidate, score };
-    });
-
-    if (!best || best.score < 2) return { char: ';', label: 'single-column' };
-    return best;
-}
-
-function getHeaderLine(text) {
-    let inQuotes = false;
-    let line = '';
-    for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-        if (ch === '"') {
-            if (inQuotes && text[i + 1] === '"') {
-                line += ch + text[i + 1];
-                i++;
-                continue;
-            }
-            inQuotes = !inQuotes;
-        }
-        if (!inQuotes && (ch === '\r' || ch === '\n')) break;
-        line += ch;
-    }
-    return line;
-}
-
-function parseCsv(text, delimiter) {
-    const rows = [];
-    let row = [];
-    let field = '';
-    let inQuotes = false;
-    let fieldStarted = false;
-
-    for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-
-        if (inQuotes) {
-            if (ch === '"') {
-                if (text[i + 1] === '"') {
-                    field += '"';
-                    i++;
-                } else {
-                    inQuotes = false;
-                }
-            } else {
-                field += ch;
-            }
-            continue;
-        }
-
-        if (ch === '"' && !fieldStarted) {
-            inQuotes = true;
-            fieldStarted = true;
-        } else if (ch === delimiter) {
-            row.push(field);
-            field = '';
-            fieldStarted = false;
-        } else if (ch === '\r' || ch === '\n') {
-            if (ch === '\r' && text[i + 1] === '\n') i++;
-            row.push(field);
-            rows.push(row);
-            row = [];
-            field = '';
-            fieldStarted = false;
-        } else {
-            field += ch;
-            fieldStarted = true;
-        }
-    }
-
-    if (inQuotes) throw new Error('CSV содержит незакрытую кавычку');
-    if (fieldStarted || field || row.length) {
-        row.push(field);
-        rows.push(row);
-    }
-    return rows;
-}
-
-function stripBom(text) {
-    return String(text || '').replace(/^\uFEFF/, '');
-}
-
-function uniqueStrings(values) {
-    const seen = new Set();
-    const result = [];
-    values.forEach(value => {
-        const text = String(value || '').trim();
-        if (!text || seen.has(text)) return;
-        seen.add(text);
-        result.push(text);
-    });
-    return result;
-}
-
-function readLabelAliases() {
-    const fallback = {};
-    Object.keys(HEADER_ALIASES).forEach(field => {
-        fallback[field] = HEADER_ALIASES[field].slice();
-    });
-    if (typeof document === 'undefined') return fallback;
-
-    const configNode = document.getElementById('labelConfig');
-    const config = configNode ? decodeBase64UrlJson(configNode.getAttribute('data-label-config')) : null;
-    const aliases = config && config.aliases && typeof config.aliases === 'object' && !Array.isArray(config.aliases)
-        ? config.aliases
-        : {};
-    Object.keys(HEADER_ALIASES).forEach(field => {
-        const configured = Array.isArray(aliases[field]) ? aliases[field] : [];
-        fallback[field] = uniqueStrings(fallback[field].concat(configured));
-    });
-    return fallback;
-}
-
-function buildAliasLookup() {
-    const lookup = {};
-    const aliases = readLabelAliases();
-    Object.keys(aliases).forEach(field => {
-        aliases[field].forEach((alias, index) => {
-            const normalized = normalizeHeader(alias);
-            const match = { field, priority: getAliasPriority(field, alias, index, aliases[field]) };
-            if (!lookup[normalized] || match.priority > lookup[normalized].priority) {
-                lookup[normalized] = match;
-            }
-        });
-    });
-    return lookup;
-}
-
-function getAliasPriority(field, alias, index, aliasesForField) {
-    const priorities = HEADER_ALIAS_PRIORITY[field] || {};
-    if (Object.prototype.hasOwnProperty.call(priorities, alias)) return priorities[alias];
-    const normalized = normalizeHeader(alias);
-    for (const name of Object.keys(priorities)) {
-        if (normalizeHeader(name) === normalized) return priorities[name];
-    }
-    const isDefault = (HEADER_ALIASES[field] || []).some(defaultAlias => normalizeHeader(defaultAlias) === normalized);
-    if (isDefault) return 50;
-    const aliases = Array.isArray(aliasesForField) ? aliasesForField : [];
-    return 200 + aliases.length - index;
-}
-
-function getAliasMatch(name) {
-    return ALIAS_LOOKUP[normalizeHeader(name)] || null;
-}
-
-function normalizeHeader(header) {
-    return String(header || '')
-        .trim()
-        .toLowerCase()
-        .replace(/ё/g, 'е')
-        .replace(/[№#]/g, '')
-        .replace(/[\s._\-\\/]+/g, '');
-}
-
-function isHierarchicalModelDisplayName(name) {
-    return normalizeHeader(name) === 'типмодель';
-}
-
-function splitHierarchicalModelDisplay(value) {
-    const parts = String(value || '')
-        .split('/')
-        .map(part => part.trim())
-        .filter(Boolean);
-    if (parts.length < 2) return null;
-    return {
-        type: parts[0],
-        model: parts.slice(1).join(' / ')
-    };
-}
-
-function mapCsvHeaders(headers) {
-    const mapping = {};
-    const priorities = {};
-    const errors = [];
-
-    headers.forEach((header, index) => {
-        const match = getAliasMatch(header);
-        const field = match && match.field;
-        if (field && (mapping[field] === undefined || match.priority > priorities[field])) {
-            mapping[field] = index;
-            priorities[field] = match.priority;
-        }
-    });
-
-    if (!Object.keys(mapping).length) {
-        errors.push({
-            row: 'Заголовок',
-            field: 'Атрибуты',
-            message: 'Не найдены поддерживаемые колонки'
-        });
-    }
-
-    Object.defineProperty(mapping, '__headers', {
-        value: headers.slice(),
-        enumerable: false
-    });
-    return { mapping, errors };
-}
-
-function validateCsvRow(row, mapping, rowNumber) {
-    const device = REQUIRED_FIELDS.reduce((acc, field) => {
-        acc[field] = '';
-        return acc;
-    }, {});
-    OPTIONAL_FIELDS.forEach(field => {
-        device[field] = '';
-    });
-    const errors = [];
-
-    Object.keys(mapping).forEach(field => {
-        const value = String(row[mapping[field]] || '').trim();
-        device[field] = value;
-    });
-
-    const modelHeader = mapping.__headers && mapping.model !== undefined ? mapping.__headers[mapping.model] : '';
-    if (device.model && isHierarchicalModelDisplayName(modelHeader)) {
-        const split = splitHierarchicalModelDisplay(device.model);
-        if (split) {
-            if (!device.type) device.type = split.type;
-            device.model = split.model;
-        }
-    }
-
-    if (!REQUIRED_FIELDS.some(field => device[field]) && !device.lookupKey) {
-        errors.push({
-            row: rowNumber,
-            field: 'Данные',
-            message: 'Строка не содержит поддерживаемых атрибутов'
-        });
-    }
-
-    return { device, errors };
-}
-
-function isBlankRow(row) {
-    return !row || row.every(value => !String(value || '').trim());
-}
-
-function validateDeviceRequired(device, rowLabel) {
-    return REQUIRED_FIELDS
-        .filter(field => !String(device[field] || '').trim())
-        .map(field => ({
-            row: rowLabel,
-            field: FIELD_LABELS[field],
-            message: 'Поле не может быть пустым'
-        }));
-}
-
-function getDeviceValueLengths(device) {
-    return REQUIRED_FIELDS.reduce((acc, field) => {
-        acc[field] = String(device[field] || '').length;
-        return acc;
-    }, {});
-}
-
-function deviceNeedsResolve(device) {
-    const hasKey = String(device.inv || '').trim() || String(device.sn || '').trim() || String(device.lookupKey || '').trim();
-    const hasMissing = REQUIRED_FIELDS.some(field => !String(device[field] || '').trim());
-    return Boolean(hasKey && hasMissing);
-}
-
-function localRequiredErrors(devices) {
-    const errors = [];
-    devices.forEach((device, index) => {
-        if (!String(device.inv || '').trim() && !String(device.sn || '').trim() && !String(device.lookupKey || '').trim() && REQUIRED_FIELDS.some(field => !String(device[field] || '').trim())) {
-            errors.push({
-                row: index + 1,
-                field: 'Ключ поиска',
-                message: 'Для дозапроса из CMDBuild нужен Инв. номер или SN'
-            });
-        }
-        errors.push(...validateDeviceRequired(device, index + 1));
-    });
-    return errors;
-}
-
-async function applyResolvedDevices(drafts, options) {
-    const replace = options && options.replace !== false;
-    const sourceName = options && options.sourceName ? options.sourceName : 'Ввод';
-    const baseErrors = options && Array.isArray(options.baseErrors) ? options.baseErrors : [];
-    const operationRevision = options && Number.isInteger(options.revision) ? options.revision : bumpDeviceStateRevision();
-    const diagnosticContext = options && options.diagnosticContext ? options.diagnosticContext : {};
-    let devices = drafts.map(normalizeDevice);
-    let errors = baseErrors.slice();
-
-    resetGeneratedLabels();
-
-    if (devices.length && !errors.length && devices.some(deviceNeedsResolve)) {
-        setResolving(true, 'Обогащение: запрос к CMDBuild', 'warn');
-        diag('Basic', 'resolve_started', {
-            inputCount: devices.length,
-            missingFields: localRequiredErrors(devices).map(error => error.field)
-        });
-        try {
-            const resolved = await resolveDevicesThroughBackend(devices, sourceName, diagnosticContext);
-            if (!isCurrentDeviceStateRevision(operationRevision)) return;
-            devices = resolved.devices.map(normalizeDevice);
-            errors = errors.concat(resolved.errors || []);
-            const catalogDiagnostic = resolved.meta && resolved.meta.diagnosticSummary && resolved.meta.diagnosticSummary.catalog
-                ? resolved.meta.diagnosticSummary.catalog
-                : {};
-            const limitDiagnostic = resolved.meta && resolved.meta.diagnosticSummary && resolved.meta.diagnosticSummary.limit
-                ? resolved.meta.diagnosticSummary.limit
-                : {};
-            diag('Basic', 'resolve_request_id', {
-                requestId: resolved.requestId,
-                source: getDiagnosticSourceType(sourceName)
-            });
-            diag('Basic', 'resolve_finished', {
-                requestId: resolved.requestId,
-                outputCount: devices.length,
-                errorCount: errors.length,
-                cmdbuildRestCalls: resolved.meta && resolved.meta.cmdbuildRestCalls,
-                rootFound: catalogDiagnostic.rootFound,
-                rootFilteredClasses: catalogDiagnostic.rootFilteredClasses,
-                searchableClasses: catalogDiagnostic.searchableClasses,
-                searchClasses: catalogDiagnostic.searchClasses,
-                truncatedByMaxClasses: catalogDiagnostic.truncatedByMaxClasses,
-                truncatedByMaxSearchClasses: catalogDiagnostic.truncatedByMaxSearchClasses,
-                noSearchableReason: catalogDiagnostic.noSearchableReason,
-                limitExceeded: limitDiagnostic.exceeded,
-                limitName: limitDiagnostic.limitName,
-                limit: limitDiagnostic.limit,
-                restCalls: limitDiagnostic.restCalls
-            });
-            setResolving(false, buildResolveStatusText(`Обогащение: ${devices.length} строк`, resolved.requestId), errors.length ? 'warn' : 'ok');
-        } catch (error) {
-            if (!isCurrentDeviceStateRevision(operationRevision)) return;
-            errors.push({
-                row: sourceName,
-                field: 'CMDBuild',
-                message: `Не удалось дозапросить данные: ${error.message}`
-            });
-            errors.push(...localRequiredErrors(devices));
-            diag('Basic', 'resolve_failed', {
-                requestId: error.requestId,
-                reasonCode: 'resolve_failed',
-                missingFields: localRequiredErrors(devices).map(item => item.field)
-            });
-            setResolving(false, buildResolveStatusText('Обогащение: недоступно', error.requestId), 'error');
-        }
-    } else {
-        errors.push(...localRequiredErrors(devices));
-        if (errors.length) {
-            diag('Basic', 'local_validation_failed', {
-                errorCount: errors.length,
-                missingFields: errors.map(error => error.field)
-            });
-        }
-        setResolving(false, devices.length ? `Обогащение: ${devices.length} строк` : 'Обогащение: ожидание данных', errors.length ? 'warn' : 'ok');
-    }
-
-    if (!isCurrentDeviceStateRevision(operationRevision)) return;
-    if (replace) deviceList = devices;
-    else deviceList = deviceList.concat(devices);
-
-    updateDeviceList();
-    document.getElementById('devicePreviewSection').open = false;
-    setValidationErrors(errors);
-}
-
-function normalizeDevice(device) {
-    const result = {};
-    REQUIRED_FIELDS.forEach(field => {
-        result[field] = String(device && device[field] !== undefined && device[field] !== null ? device[field] : '').trim();
-    });
-    const lookupKey = String(device && device.lookupKey !== undefined && device.lookupKey !== null ? device.lookupKey : '').trim();
-    if (lookupKey) result.lookupKey = lookupKey;
-    return result;
-}
-
-async function resolveDevicesThroughBackend(devices, sourceName, diagnosticContext) {
-    const token = await getCsrfToken();
-    const diagnosticMode = getDebugLevel();
-    const headers = {
-        'Content-Type': 'application/json',
-        'X-CMDB2Label-CSRF': token
-    };
-    if (diagnosticMode) headers['X-CMDB2Label-Diagnostic'] = diagnosticMode;
-    const response = await fetch(`${API_BASE}/resolve`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers,
-        body: JSON.stringify({
-            source: sourceName,
-            devices,
-            diagnosticContext: diagnosticMode ? diagnosticContext || {} : undefined
-        })
-    });
-    const requestId = response.headers.get('x-request-id') || '';
-    const payload = await response.json().catch(() => null);
-    if (!payload) {
-        const error = new Error(`HTTP ${response.status}`);
-        error.requestId = requestId;
-        throw error;
-    }
-    if (!response.ok && response.status !== 422) {
-        const error = new Error(payload.message || `HTTP ${response.status}`);
-        error.requestId = requestId;
-        throw error;
-    }
-    payload.requestId = requestId;
-    return payload;
-}
-
-function buildResolveStatusText(text, requestId) {
-    return requestId ? `${text}; requestId ${requestId}` : text;
-}
-
-async function getCsrfToken() {
-    if (csrfToken) return csrfToken;
-    const response = await fetch(`${API_BASE}/csrf`, {
-        method: 'GET',
-        credentials: 'same-origin',
-        headers: { 'Accept': 'application/json' }
-    });
-    const payload = await response.json().catch(() => null);
-    if (!response.ok || !payload || !payload.token) {
-        throw new Error(payload && payload.message ? payload.message : `HTTP ${response.status}`);
-    }
-    csrfToken = payload.token;
-    return csrfToken;
-}
-
-async function checkBackendSession() {
-    const status = document.getElementById('sessionStatus');
-    if (!status) return;
-    try {
-        const response = await fetch(`${API_BASE}/session`, {
-            method: 'GET',
-            credentials: 'same-origin',
-            headers: { 'Accept': 'application/json' }
-        });
-        const payload = await response.json().catch(() => null);
-        if (response.ok && payload && payload.ok) {
-            status.textContent = 'CMDBuild: сессия активна';
-            status.className = 'status-pill ok';
-            return;
-        }
-        status.textContent = 'CMDBuild: нужна сессия';
-        status.className = 'status-pill warn';
-    } catch (error) {
-        status.textContent = 'CMDBuild: offline/static режим';
-        status.className = 'status-pill warn';
-    }
-}
-
-function setResolving(active, text, level) {
-    resolving = active;
-    const status = document.getElementById('resolveStatus');
-    if (status) {
-        status.textContent = text;
-        status.className = `status-pill ${level || ''}`.trim();
-    }
-    updateActionState();
-}
-
-function parseManualDevice(text) {
-    const lines = stripBom(text || '').split(/\r?\n/).map(line => line.trim());
-    const device = REQUIRED_FIELDS.reduce((acc, field) => {
-        acc[field] = '';
-        return acc;
-    }, {});
-    const priorities = REQUIRED_FIELDS.reduce((acc, field) => {
-        acc[field] = 0;
-        return acc;
-    }, {});
-    const errors = [];
-
-    for (let index = 0; index < lines.length; index++) {
-        const line = lines[index];
-        if (!line) continue;
-
-        const separator = line.indexOf(':');
-        let name;
-        let value;
-        let consumeNextLine = false;
-        if (separator > 0) {
-            name = line.slice(0, separator).trim();
-            value = line.slice(separator + 1).trim();
-        } else {
-            name = line;
-            const match = getAliasMatch(name);
-            if (!match) continue;
-
-            const nextLine = lines[index + 1] === undefined ? '' : lines[index + 1].trim();
-            if (nextLine && getAliasMatch(nextLine)) {
-                value = '';
-            } else {
-                value = nextLine;
-                consumeNextLine = index + 1 < lines.length;
-            }
-        }
-
-        const match = getAliasMatch(name);
-        const field = match && match.field;
-        const clean = String(value || '').trim();
-        if (field === 'model' && clean && isHierarchicalModelDisplayName(name)) {
-            const split = splitHierarchicalModelDisplay(clean);
-            if (split) {
-                if (!device.type || 90 > priorities.type) {
-                    device.type = split.type;
-                    priorities.type = 90;
-                }
-                if (!device.model || match.priority > priorities.model) {
-                    device.model = split.model;
-                    priorities.model = match.priority;
-                }
-                if (consumeNextLine) index++;
-                continue;
-            }
-        }
-        if (field && clean && (!device[field] || match.priority > priorities[field])) {
-            device[field] = clean;
-            priorities[field] = match.priority;
-        }
-        if (consumeNextLine) index++;
-    }
-
-    if (!REQUIRED_FIELDS.some(field => device[field])) {
-        errors.push({
-            row: 'Свободный ввод',
-            field: 'Атрибуты',
-            message: 'Не найдены поддерживаемые атрибуты'
-        });
-    }
-
-    return { device, errors };
-}
-
-async function addManualDevice() {
-    const input = document.getElementById('manualInput');
-    const parsed = parseManualDevice(input.value);
-    if (parsed.errors.length) {
-        setValidationErrors(parsed.errors);
-        return;
-    }
-    await applyResolvedDevices([parsed.device], {
-        replace: false,
-        sourceName: 'Свободный ввод'
-    });
-    input.value = '';
-}
-
-function setValidationErrors(errors) {
-    validationErrors = errors;
-    renderValidationErrors();
-    updateActionState();
-}
-
-function clearValidationErrors() {
-    setValidationErrors([]);
-}
-
-function clearDiagnosticMessages() {
-    diagnosticMessages = [];
-    renderValidationErrors();
-}
-
-function renderValidationErrors() {
-    const summary = document.getElementById('validationSummary');
-    const title = document.getElementById('validationSummaryTitle');
-    const list = document.getElementById('validationErrors');
-    list.innerHTML = '';
-
-    if (!validationErrors.length && !diagnosticMessages.length) {
-        summary.classList.remove('show');
-        summary.classList.remove('diagnostic-only');
-        return;
-    }
-
-    const diagnosticOnly = !validationErrors.length && diagnosticMessages.length > 0;
-    if (title) title.textContent = diagnosticOnly ? 'Диагностика текущей сессии:' : '⚠️ Обнаружены ошибки в данных:';
-    summary.classList.toggle('diagnostic-only', diagnosticOnly);
-
-    validationErrors.forEach(error => {
-        const li = document.createElement('li');
-        const rowLabel = typeof error.row === 'number' ? `Строка ${error.row}` : error.row;
-        li.textContent = `${rowLabel}: ${error.field} - ${error.message}`;
-        list.appendChild(li);
-    });
-    diagnosticMessages.forEach(message => {
-        const li = document.createElement('li');
-        li.textContent = `Диагностика ${message.level}: ${message.text}`;
-        list.appendChild(li);
-    });
-    summary.classList.add('show');
-}
-
-function updateActionState() {
-    const canGenerate = deviceList.length > 0 && validationErrors.length === 0 && !resolving;
-    const btnGenerate = document.getElementById('btnGenerate');
-    const btnPrint = document.getElementById('btnPrint');
-    btnGenerate.disabled = !canGenerate;
-    if (validationErrors.length || resolving) btnPrint.disabled = true;
-}
-
-function validateField(fieldId) {
-    const field = document.getElementById(fieldId);
-    if (!field) return true;
-    const errorEl = document.getElementById(fieldId + 'Error');
-    const value = field.value.trim();
-
-    if (!value) {
-        field.classList.add('error');
-        field.classList.remove('valid');
-        if (errorEl) errorEl.textContent = 'Поле не может быть пустым';
-        return false;
-    }
-
-    if (field.value !== value) {
-        field.classList.add('error');
-        field.classList.remove('valid');
-        if (errorEl) errorEl.textContent = 'Поле не должно содержать пробелы по краям';
-        return false;
-    }
-
-    field.classList.remove('error');
-    field.classList.add('valid');
-    if (errorEl) errorEl.textContent = '';
-    return true;
-}
-
-function updateLastDeviceFields(device) {
-    REQUIRED_FIELDS.forEach(field => {
-        const input = document.getElementById(field);
-        if (!input) return;
-        input.value = device[field] || '';
-        validateField(field);
-    });
-}
-
-function clearFieldStates() {
-    REQUIRED_FIELDS.forEach(field => {
-        const input = document.getElementById(field);
-        const errorEl = document.getElementById(field + 'Error');
-        if (!input) return;
-        input.classList.remove('error', 'valid');
-        if (errorEl) errorEl.textContent = '';
-    });
-}
-
-function updateDeviceList() {
-    const tbody = document.getElementById('deviceListBody');
-    tbody.innerHTML = '';
-
-    if (deviceList.length === 0) {
-        updateDevicePreviewState();
-        updateActionState();
-        return;
-    }
-
-    deviceList.forEach((device, index) => {
-        const tr = document.createElement('tr');
-        appendCell(tr, String(index + 1));
-        appendCell(tr, device.inv);
-        appendCell(tr, device.type);
-        appendCell(tr, device.model);
-        appendCell(tr, device.sn);
-
-        const actionCell = document.createElement('td');
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'remove-btn';
-        button.textContent = 'Удалить';
-        button.addEventListener('click', () => removeDevice(index));
-        actionCell.appendChild(button);
-        tr.appendChild(actionCell);
-        tbody.appendChild(tr);
-    });
-
-    updateDevicePreviewState();
-    updateActionState();
-}
-
-function updateDevicePreviewState() {
-    document.getElementById('devicePreviewCount').textContent = formatCount(deviceList.length, 'строка', 'строки', 'строк');
-}
-
-function updateLabelPreviewState() {
-    const count = document.getElementById('sheet').children.length;
-    document.getElementById('labelPreviewCount').textContent = `${count} шт.`;
-}
-
-function formatCount(count, one, few, many) {
-    const mod10 = count % 10;
-    const mod100 = count % 100;
-    if (mod10 === 1 && mod100 !== 11) return `${count} ${one}`;
-    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} ${few}`;
-    return `${count} ${many}`;
-}
-
-function appendCell(row, value) {
-    const cell = document.createElement('td');
-    cell.textContent = value || '';
-    row.appendChild(cell);
-}
-
-function removeDevice(index) {
-    deviceList.splice(index, 1);
-    resetGeneratedLabels();
-    updateDeviceList();
-    if (!deviceList.length) document.getElementById('btnPrint').style.display = 'none';
-}
-
-async function generate() {
-    const csvInput = document.getElementById('csvInput');
-    const csvText = stripBom(csvInput.value || '');
-    if (csvText.trim() && csvText !== lastImportedCsvText) {
-        await importCsvFromTextareaNow('CSV перед генерацией');
-    }
-
-    resetGeneratedLabels();
-
-    if (!deviceList.length) {
-        alert('Добавьте устройства!');
-        return;
-    }
-
-    if (validationErrors.length) {
-        alert('Исправьте ошибки в данных перед генерацией.');
-        return;
-    }
-
-    const requiredErrors = [];
-    deviceList.forEach((device, index) => {
-        requiredErrors.push(...validateDeviceRequired(device, index + 1));
-    });
-    if (requiredErrors.length) {
-        setValidationErrors(requiredErrors);
-        return;
-    }
-
-    const qrUris = [];
-    const qrErrors = [];
-    deviceList.forEach((device, index) => {
-        try {
-            qrUris[index] = createQrSvgDataUri(device.inv);
-        } catch (err) {
-            qrErrors.push({
-                row: index + 1,
-                field: FIELD_LABELS.inv,
-                message: err.message
-            });
-        }
-    });
-    if (qrErrors.length) {
-        setValidationErrors(qrErrors);
-        diag('Basic', 'qr_generation_failed', { errorRows: qrErrors.length });
-        return;
-    }
-
-    const sheet = document.getElementById('sheet');
-    qrImagesLoaded = 0;
-    totalQrImages = deviceList.length;
-
-    document.getElementById('loadingMsg').textContent = 'Генерация QR-кодов...';
-    document.getElementById('loadingMsg').style.display = 'block';
-    document.getElementById('btnPrint').style.display = 'inline-block';
-    document.getElementById('btnPrint').disabled = true;
-    document.getElementById('btnPrint').innerText = `⏳ QR (0/${totalQrImages})`;
-
-    deviceList.forEach((device, index) => createLabel(sheet, device, qrUris[index]));
-    updateLabelPreviewState();
-    document.getElementById('labelPreviewSection').open = false;
-    diag('Basic', 'labels_generated', { count: deviceList.length });
-}
-
-function createLabel(container, device, qrUri) {
-    const label = document.createElement('div');
-    label.className = 'label';
-
-    const header = document.createElement('div');
-    header.className = 'lbl-header';
-    header.textContent = device.model;
-
-    const body = document.createElement('div');
-    body.className = 'lbl-body';
-
-    const qr = document.createElement('div');
-    qr.className = 'lbl-qr';
-    const img = document.createElement('img');
-    img.width = 116;
-    img.height = 116;
-    img.alt = `QR ${device.inv}`;
-    img.onload = onQrLoad;
-    img.onerror = () => onQrError(img);
-    img.src = qrUri;
-    qr.appendChild(img);
-
-    const info = document.createElement('div');
-    info.className = 'lbl-info';
-    const type = document.createElement('div');
-    const typeStrong = document.createElement('b');
-    typeStrong.textContent = device.type;
-    type.appendChild(typeStrong);
-    const sn = document.createElement('div');
-    sn.textContent = `SN: ${device.sn}`;
-    info.appendChild(type);
-    info.appendChild(sn);
-
-    const footer = document.createElement('div');
-    footer.className = 'lbl-footer';
-    footer.textContent = `Инв.Н:${device.inv}`;
-
-    body.appendChild(qr);
-    body.appendChild(info);
-    label.appendChild(header);
-    label.appendChild(body);
-    label.appendChild(footer);
-    container.appendChild(label);
-}
-
-function onQrLoad() {
-    qrImagesLoaded++;
-    document.getElementById('btnPrint').innerText = `🖨️ Печать (${qrImagesLoaded}/${totalQrImages})`;
-    if (qrImagesLoaded >= totalQrImages) {
-        document.getElementById('loadingMsg').style.display = 'none';
-        document.getElementById('btnPrint').disabled = false;
-        document.getElementById('btnPrint').innerText = '🖨️ Печать';
-    }
-}
-
-function onQrError(img) {
-    img.onerror = null;
-    img.onload = onQrLoad;
-    const fallback = '<svg xmlns="http://www.w3.org/2000/svg" width="116" height="116"><rect fill="#f00" width="116" height="116"/><text x="50%" y="50%" fill="#fff" text-anchor="middle" dy=".3em">QR error</text></svg>';
-    img.src = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(fallback);
-}
-
-function doPrint() {
-    if (!document.getElementById('sheet').children.length || validationErrors.length) return;
-    setTimeout(() => window.print(), 300);
-}
-
-function clearAll() {
-    clearTimeout(csvImportTimer);
-    bumpDeviceStateRevision();
-    document.querySelectorAll('input, textarea').forEach(el => {
-        if (el.type !== 'file') el.value = '';
-    });
-    document.getElementById('csvFile').value = '';
-    document.getElementById('delimiterSelect').value = 'auto';
-    document.getElementById('devicePreviewSection').open = false;
-    document.getElementById('labelPreviewSection').open = false;
-    deviceList = [];
-    lastImportedCsvText = '';
-    csrfToken = '';
-    setResolving(false, 'Обогащение: ожидание данных', '');
-    clearFieldStates();
-    clearValidationErrors();
-    clearDiagnosticMessages();
-    resetGeneratedLabels();
-    updateDeviceList();
-    qrImagesLoaded = 0;
-    totalQrImages = 0;
-}
-
-function resetGeneratedLabels() {
-    document.getElementById('sheet').innerHTML = '';
-    document.getElementById('btnPrint').style.display = 'none';
-    document.getElementById('btnPrint').disabled = true;
-    document.getElementById('loadingMsg').style.display = 'none';
-    qrImagesLoaded = 0;
-    totalQrImages = 0;
-    updateLabelPreviewState();
-}
-
-function diag(level, eventName, details) {
-    const debugLevel = getDebugLevel();
-    if (!debugLevel) return;
-    if (debugLevel === 'Basic' && level !== 'Basic') return;
-    const safeDetails = sanitizeDiagnosticDetails(details || {});
-    console.info('[cmdb2label]', eventName, safeDetails);
-    diagnosticMessages.push({
-        level,
-        text: formatDiagnosticMessage(eventName, safeDetails)
-    });
-    if (diagnosticMessages.length > MAX_DIAGNOSTIC_MESSAGES) {
-        diagnosticMessages = diagnosticMessages.slice(-MAX_DIAGNOSTIC_MESSAGES);
-    }
-    renderValidationErrors();
-}
-
-function getDebugLevel() {
-    const value = sessionStorage.getItem('cmdb2labelDebug');
-    return value === 'Basic' || value === 'Verbose' ? value : '';
-}
-
-function sanitizeDiagnosticDetails(details) {
-    const allowed = new Set([
-        'cmdbuildRestCalls',
-        'delimiter',
-        'errorCount',
-        'errorRows',
-        'fields',
-        'headerMapping',
-        'inputCount',
-        'limit',
-        'limitExceeded',
-        'limitName',
-        'missingFields',
-        'mode',
-        'noSearchableReason',
-        'outputCount',
-        'reasonCode',
-        'requestId',
-        'rootFilteredClasses',
-        'rootFound',
-        'row',
-        'rowCount',
-        'rows',
-        'restCalls',
-        'searchableClasses',
-        'searchClasses',
-        'singleColumnMode',
-        'truncatedByMaxClasses',
-        'truncatedByMaxSearchClasses',
-        'validDeviceCount',
-        'validRows',
-        'valueLengths'
-    ]);
-    const result = {};
-    Object.entries(details || {}).forEach(([key, value]) => {
-        if (!allowed.has(key)) return;
-        result[key] = sanitizeDiagnosticValue(value);
-    });
-    return result;
-}
-
-function sanitizeDiagnosticValue(value) {
-    if (value === null || value === undefined || value === '') return '';
-    if (typeof value === 'number') return Number.isFinite(value) ? value : '';
-    if (typeof value === 'boolean') return value;
-    if (Array.isArray(value)) {
-        return value.slice(0, 16).map(item => sanitizeDiagnosticValue(item)).filter(item => item !== '');
-    }
-    if (typeof value === 'object') {
-        const entries = Object.entries(value).slice(0, 16).map(([key, item]) => [
-            sanitizeDiagnosticText(key, 40),
-            sanitizeDiagnosticText(item, 80)
-        ]).filter(([key]) => key);
-        return Object.fromEntries(entries);
-    }
-    return sanitizeDiagnosticText(value, 120);
-}
-
-function sanitizeDiagnosticText(value, maxLength) {
-    return String(value || '')
-        .replace(/[\r\n<>]/g, '')
-        .trim()
-        .slice(0, maxLength);
-}
-
-function formatDiagnosticMessage(eventName, details) {
-    const parts = Object.entries(details || {})
-        .filter(([, value]) => value !== '' && !(Array.isArray(value) && !value.length))
-        .map(([key, value]) => `${key}=${formatDiagnosticValue(value)}`);
-    return parts.length ? `${eventName}: ${parts.join('; ')}` : eventName;
-}
-
-function formatDiagnosticValue(value) {
-    if (Array.isArray(value)) return value.join(',');
-    if (value && typeof value === 'object') {
-        return Object.entries(value).map(([key, item]) => `${key}->${item}`).join(',');
-    }
-    return String(value);
-}
-
-function createQrSvgDataUri(text) {
-    const qr = makeQrCode(String(text || ''));
-    const quietZone = 4;
-    const dimension = qr.size + quietZone * 2;
-    let path = '';
-
-    for (let y = 0; y < qr.size; y++) {
-        for (let x = 0; x < qr.size; x++) {
-            if (qr.modules[y][x]) path += `M${x + quietZone},${y + quietZone}h1v1h-1z`;
-        }
-    }
-
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dimension} ${dimension}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="${path}"/></svg>`;
-    return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
-}
-
-function makeQrCode(text) {
-    const bytes = encodeUtf8(text);
-    if (!bytes.length) throw new Error('QR payload пустой');
-
-    const spec = chooseQrVersion(bytes.length);
-    const dataCodewords = buildQrDataCodewords(bytes, spec);
-    const allCodewords = addErrorCorrectionAndInterleave(dataCodewords, spec);
-    const base = createQrMatrix(spec);
-    drawFunctionPatterns(base, spec);
-    drawFormatBits(base, 0);
-    drawCodewords(base, allCodewords);
-
-    const baseModules = cloneMatrix(base.modules);
-    let bestModules = null;
-    let bestPenalty = Infinity;
-
-    for (let mask = 0; mask < 8; mask++) {
-        const candidate = {
-            size: base.size,
-            modules: cloneMatrix(baseModules),
-            isFunction: base.isFunction
-        };
-        applyMask(candidate, mask);
-        drawFormatBits(candidate, mask);
-        const penalty = getPenaltyScore(candidate.modules);
-        if (penalty < bestPenalty) {
-            bestPenalty = penalty;
-            bestModules = candidate.modules;
-        }
-    }
-
-    return { size: spec.size, modules: bestModules };
-}
-
-function encodeUtf8(text) {
-    if (typeof TextEncoder !== 'undefined') return Array.from(new TextEncoder().encode(text));
-    const encoded = unescape(encodeURIComponent(text));
-    return Array.from(encoded, ch => ch.charCodeAt(0));
-}
-
-function chooseQrVersion(byteLength) {
-    const payloadBits = 4 + 8 + 4 + 8 + byteLength * 8;
-    const spec = QR_VERSION_SPECS.find(candidate => payloadBits <= candidate.dataCodewords * 8);
-    if (!spec) throw new Error('QR payload слишком длинный для локального генератора');
-    return spec;
-}
-
-function buildQrDataCodewords(bytes, spec) {
-    const bits = new BitBuffer();
-    bits.appendBits(0b0111, 4);
-    bits.appendBits(26, 8); // ECI assignment 26: UTF-8
-    bits.appendBits(0b0100, 4);
-    bits.appendBits(bytes.length, 8);
-    bytes.forEach(byte => bits.appendBits(byte, 8));
-
-    const capacity = spec.dataCodewords * 8;
-    if (bits.length > capacity) throw new Error('QR payload не помещается в выбранную версию');
-    bits.appendBits(0, Math.min(4, capacity - bits.length));
-    while (bits.length % 8 !== 0) bits.appendBits(0, 1);
-
-    const data = [];
-    for (let i = 0; i < bits.length; i += 8) {
-        let codeword = 0;
-        for (let j = 0; j < 8; j++) codeword = (codeword << 1) | bits.bits[i + j];
-        data.push(codeword);
-    }
-
-    for (let pad = 0xEC; data.length < spec.dataCodewords; pad = pad === 0xEC ? 0x11 : 0xEC) {
-        data.push(pad);
-    }
-    return data;
-}
-
-function BitBuffer() {
-    this.bits = [];
-}
-
-Object.defineProperty(BitBuffer.prototype, 'length', {
-    get: function() {
-        return this.bits.length;
-    }
+const select = document.getElementById('diagnosticSelect');
+if (!select) return;
+select.value = getDebugLevel();
+select.addEventListener('change', () => {
+const value = select.value === 'Basic' || select.value === 'Verbose' ? select.value : '';
+if (value) sessionStorage.setItem('cmdb2labelDebug', value);
+else sessionStorage.removeItem('cmdb2labelDebug');
+clearDiagnosticMessages();
+console.info('[cmdb2label]', 'diagnostic_mode_changed', { mode: value || 'off' });
 });
-
-BitBuffer.prototype.appendBits = function(value, length) {
-    for (let i = length - 1; i >= 0; i--) this.bits.push((value >>> i) & 1);
+}
+function bumpDeviceStateRevision() {
+deviceStateRevision += 1;
+return deviceStateRevision;
+}
+function isCurrentDeviceStateRevision(revision) {
+return revision === deviceStateRevision;
+}
+async function importCsvFromTextarea() {
+await importCsvFromTextareaNow('Вставка CSV');
+}
+function scheduleCsvAutoImport() {
+clearTimeout(csvImportTimer);
+csvImportTimer = setTimeout(() => {
+importCsvFromTextareaNow('Автоимпорт CSV').catch(error => {
+setValidationErrors([{ row: 'CSV', field: 'CMDBuild', message: error.message }]);
+});
+}, 200);
+}
+async function importCsvFromTextareaNow(sourceName) {
+clearTimeout(csvImportTimer);
+const csvText = document.getElementById('csvInput').value;
+await importCsvText(csvText, sourceName);
+lastImportedCsvText = stripBom(csvText || '');
+}
+function handleCsvFileChange(e) {
+const file = e.target.files && e.target.files[0];
+if (!file) return;
+const reader = new FileReader();
+reader.onload = () => {
+const text = decodeCsvBuffer(reader.result);
+document.getElementById('csvInput').value = text;
+importCsvText(text, file.name || 'CSV-файл')
+.then(() => {
+lastImportedCsvText = stripBom(text || '');
+})
+.catch(error => {
+setValidationErrors([{ row: 'CSV-файл', field: 'CMDBuild', message: error.message }]);
+});
 };
-
+reader.onerror = () => {
+setValidationErrors([{ row: 'CSV-файл', field: 'Файл', message: 'Не удалось прочитать файл' }]);
+diag('Basic', 'csv_file_read_failed', { source: 'file' });
+};
+reader.readAsArrayBuffer(file);
+}
+function decodeCsvBuffer(buffer) {
+const utf8Text = new TextDecoder('utf-8').decode(buffer);
+if (!utf8Text.includes('\uFFFD')) return utf8Text;
+try {
+const cp1251Text = new TextDecoder('windows-1251').decode(buffer);
+return countReplacementChars(cp1251Text) <= countReplacementChars(utf8Text) ? cp1251Text : utf8Text;
+} catch (err) {
+return utf8Text;
+}
+}
+function countReplacementChars(text) {
+return (text.match(/\uFFFD/g) || []).length;
+}
+async function importCsvText(rawText, sourceName) {
+const operationRevision = bumpDeviceStateRevision();
+const text = stripBom(rawText || '');
+const errors = [];
+let rows = [];
+let delimiterInfo;
+resetGeneratedLabels();
+clearDiagnosticMessages();
+if (!text.trim()) {
+deviceList = [];
+updateDeviceList();
+setResolving(false, 'Обогащение: ожидание данных', '');
+setValidationErrors([]);
+diag('Basic', 'csv_import', { source: getDiagnosticSourceType(sourceName), rows: 0, validRows: 0, errorRows: 0 });
+return;
+}
+try {
+delimiterInfo = resolveCsvDelimiter(text);
+rows = parseCsv(text, delimiterInfo.char);
+} catch (err) {
+deviceList = [];
+updateDeviceList();
+setResolving(false, 'Обогащение: ожидание данных', 'warn');
+setValidationErrors([{ row: 'CSV', field: 'Формат', message: err.message }]);
+diag('Basic', 'csv_import_failed', { source: getDiagnosticSourceType(sourceName), reason: 'parse_error' });
+return;
+}
+if (!rows.length || isBlankRow(rows[0])) {
+deviceList = [];
+updateDeviceList();
+setResolving(false, 'Обогащение: ожидание данных', 'warn');
+setValidationErrors([{ row: 'CSV', field: 'Заголовок', message: 'Не найдена строка заголовков' }]);
+diag('Basic', 'csv_import_failed', { source: getDiagnosticSourceType(sourceName), reason: 'missing_header' });
+return;
+}
+rows[0][0] = stripBom(rows[0][0] || '');
+const singleColumn = isSingleColumnCsv(rows);
+const headerResult = singleColumn ? mapSingleColumnCsv(rows) : mapCsvHeaders(rows[0]);
+diag('Basic', 'csv_headers_mapped', {
+delimiter: delimiterInfo.label,
+singleColumnMode: singleColumn ? 'yes' : 'no',
+headerMapping: headerResult.mapping || {},
+missingFields: headerResult.errors.map(error => error.field)
+});
+errors.push(...headerResult.errors);
+const importedDevices = [];
+if (!headerResult.errors.length) {
+const dataRows = singleColumn
+? headerResult.rows
+: rows.slice(1)
+.map((row, index) => ({ row, rowNumber: index + 2 }))
+.filter(item => !isBlankRow(item.row));
+dataRows.forEach(item => {
+const result = validateCsvRow(item.row, headerResult.mapping, item.rowNumber);
+if (result.errors.length) {
+errors.push(...result.errors);
+diag('Verbose', 'csv_row_invalid', {
+row: item.rowNumber,
+fields: result.errors.map(error => error.field)
+});
+return;
+}
+importedDevices.push(result.device);
+diag('Verbose', 'csv_row_valid', {
+row: item.rowNumber,
+valueLengths: getDeviceValueLengths(result.device)
+});
+});
+}
+if (!importedDevices.length && !errors.length) {
+errors.push({ row: 'CSV', field: 'Данные', message: 'Нет строк с устройствами' });
+}
+await applyResolvedDevices(importedDevices, {
+replace: true,
+sourceName,
+baseErrors: errors,
+revision: operationRevision,
+diagnosticContext: buildImportDiagnosticContext(sourceName, delimiterInfo, headerResult, rows, importedDevices, errors)
+});
+diag('Basic', 'csv_import', {
+source: getDiagnosticSourceType(sourceName),
+delimiter: delimiterInfo.label,
+rows: Math.max(rows.length - 1, 0),
+validRows: importedDevices.length,
+errorRows: errors.length
+});
+}
+function buildImportDiagnosticContext(sourceName, delimiterInfo, headerResult, rows, devices, errors) {
+return {
+source: getDiagnosticSourceType(sourceName),
+delimiter: delimiterInfo && delimiterInfo.label ? delimiterInfo.label : '',
+singleColumnMode: headerResult && headerResult.mapping ? headerResult.mapping.__singleColumnMode || '' : '',
+rowCount: Array.isArray(rows) ? Math.max(rows.length - 1, 0) : 0,
+validDeviceCount: Array.isArray(devices) ? devices.length : 0,
+missingFields: summarizeMissingFields(errors),
+headerMapping: summarizeHeaderMapping(headerResult && headerResult.mapping)
+};
+}
+function getDiagnosticSourceType(sourceName) {
+const value = String(sourceName || '').trim().toLowerCase();
+if (!value) return 'unknown';
+if (value.includes('свобод')) return 'manual';
+if (value.includes('авто')) return 'auto';
+if (value.includes('встав') || value.includes('textarea')) return 'textarea';
+return 'file';
+}
+function summarizeHeaderMapping(mapping) {
+const result = {};
+if (!mapping || !mapping.__headers) return result;
+REQUIRED_FIELDS.concat(OPTIONAL_FIELDS).forEach(field => {
+if (mapping[field] !== undefined && mapping.__headers[mapping[field]] !== undefined) {
+result[field] = String(mapping.__headers[mapping[field]] || '').trim();
+}
+});
+return result;
+}
+function summarizeMissingFields(errors) {
+const fields = [];
+(errors || []).forEach(error => {
+const field = String(error && error.field || '').trim();
+if (field && !fields.includes(field)) fields.push(field);
+});
+return fields;
+}
+function isSingleColumnCsv(rows) {
+const nonBlankRows = rows.filter(row => !isBlankRow(row));
+return Boolean(nonBlankRows.length) && nonBlankRows.every(row => row.length <= 1);
+}
+function mapSingleColumnCsv(rows) {
+const firstValue = String(rows[0] && rows[0][0] || '').trim();
+const match = getAliasMatch(firstValue);
+const field = match && ['inv', 'sn'].includes(match.field) ? match.field : 'lookupKey';
+const startsWithHeader = field !== 'lookupKey';
+const mapping = { [field]: 0 };
+const dataRows = [];
+rows.forEach((row, index) => {
+if (startsWithHeader && index === 0) return;
+if (isBlankRow(row)) return;
+dataRows.push({ row, rowNumber: index + 1 });
+});
+Object.defineProperty(mapping, '__headers', {
+value: startsWithHeader ? [firstValue] : ['lookupKey'],
+enumerable: false
+});
+Object.defineProperty(mapping, '__singleColumnMode', {
+value: field,
+enumerable: false
+});
+return { mapping, rows: dataRows, errors: [] };
+}
+function resolveCsvDelimiter(text) {
+const selected = document.getElementById('delimiterSelect').value;
+if (selected === 'auto') return detectDelimiter(text);
+return { char: DELIMITERS[selected], label: selected };
+}
+function detectDelimiter(text) {
+const headerLine = getHeaderLine(text);
+const candidates = [
+{ char: ';', label: 'semicolon' },
+{ char: ',', label: 'comma' },
+{ char: '\t', label: 'tab' }
+];
+let best = null;
+candidates.forEach(candidate => {
+const row = parseCsv(headerLine, candidate.char)[0] || [];
+const score = row.length;
+if (!best || score > best.score) best = { ...candidate, score };
+});
+if (!best || best.score < 2) return { char: ';', label: 'single-column' };
+return best;
+}
+function getHeaderLine(text) {
+let inQuotes = false;
+let line = '';
+for (let i = 0; i < text.length; i++) {
+const ch = text[i];
+if (ch === '"') {
+if (inQuotes && text[i + 1] === '"') {
+line += ch + text[i + 1];
+i++;
+continue;
+}
+inQuotes = !inQuotes;
+}
+if (!inQuotes && (ch === '\r' || ch === '\n')) break;
+line += ch;
+}
+return line;
+}
+function parseCsv(text, delimiter) {
+const rows = [];
+let row = [];
+let field = '';
+let inQuotes = false;
+let fieldStarted = false;
+for (let i = 0; i < text.length; i++) {
+const ch = text[i];
+if (inQuotes) {
+if (ch === '"') {
+if (text[i + 1] === '"') {
+field += '"';
+i++;
+} else {
+inQuotes = false;
+}
+} else {
+field += ch;
+}
+continue;
+}
+if (ch === '"' && !fieldStarted) {
+inQuotes = true;
+fieldStarted = true;
+} else if (ch === delimiter) {
+row.push(field);
+field = '';
+fieldStarted = false;
+} else if (ch === '\r' || ch === '\n') {
+if (ch === '\r' && text[i + 1] === '\n') i++;
+row.push(field);
+rows.push(row);
+row = [];
+field = '';
+fieldStarted = false;
+} else {
+field += ch;
+fieldStarted = true;
+}
+}
+if (inQuotes) throw new Error('CSV содержит незакрытую кавычку');
+if (fieldStarted || field || row.length) {
+row.push(field);
+rows.push(row);
+}
+return rows;
+}
+function stripBom(text) {
+return String(text || '').replace(/^\uFEFF/, '');
+}
+function uniqueStrings(values) {
+const seen = new Set();
+const result = [];
+values.forEach(value => {
+const text = String(value || '').trim();
+if (!text || seen.has(text)) return;
+seen.add(text);
+result.push(text);
+});
+return result;
+}
+function readLabelAliases() {
+const fallback = {};
+Object.keys(HEADER_ALIASES).forEach(field => {
+fallback[field] = HEADER_ALIASES[field].slice();
+});
+if (typeof document === 'undefined') return fallback;
+const configNode = document.getElementById('labelConfig');
+const config = configNode ? decodeBase64UrlJson(configNode.getAttribute('data-label-config')) : null;
+const aliases = config && config.aliases && typeof config.aliases === 'object' && !Array.isArray(config.aliases)
+? config.aliases
+: {};
+Object.keys(HEADER_ALIASES).forEach(field => {
+const configured = Array.isArray(aliases[field]) ? aliases[field] : [];
+fallback[field] = uniqueStrings(fallback[field].concat(configured));
+});
+return fallback;
+}
+function buildAliasLookup() {
+const lookup = {};
+const aliases = readLabelAliases();
+Object.keys(aliases).forEach(field => {
+aliases[field].forEach((alias, index) => {
+const normalized = normalizeHeader(alias);
+const match = { field, priority: getAliasPriority(field, alias, index, aliases[field]) };
+if (!lookup[normalized] || match.priority > lookup[normalized].priority) {
+lookup[normalized] = match;
+}
+});
+});
+return lookup;
+}
+function getAliasPriority(field, alias, index, aliasesForField) {
+const priorities = HEADER_ALIAS_PRIORITY[field] || {};
+if (Object.prototype.hasOwnProperty.call(priorities, alias)) return priorities[alias];
+const normalized = normalizeHeader(alias);
+for (const name of Object.keys(priorities)) {
+if (normalizeHeader(name) === normalized) return priorities[name];
+}
+const isDefault = (HEADER_ALIASES[field] || []).some(defaultAlias => normalizeHeader(defaultAlias) === normalized);
+if (isDefault) return 50;
+const aliases = Array.isArray(aliasesForField) ? aliasesForField : [];
+return 200 + aliases.length - index;
+}
+function getAliasMatch(name) {
+return ALIAS_LOOKUP[normalizeHeader(name)] || null;
+}
+function normalizeHeader(header) {
+return String(header || '')
+.trim()
+.toLowerCase()
+.replace(/ё/g, 'е')
+.replace(/[№#]/g, '')
+.replace(/[\s._\-\\/]+/g, '');
+}
+function isHierarchicalModelDisplayName(name) {
+return normalizeHeader(name) === 'типмодель';
+}
+function splitHierarchicalModelDisplay(value) {
+const parts = String(value || '')
+.split('/')
+.map(part => part.trim())
+.filter(Boolean);
+if (parts.length < 2) return null;
+return {
+type: parts[0],
+model: parts.slice(1).join(' / ')
+};
+}
+function mapCsvHeaders(headers) {
+const mapping = {};
+const priorities = {};
+const errors = [];
+headers.forEach((header, index) => {
+const match = getAliasMatch(header);
+const field = match && match.field;
+if (field && (mapping[field] === undefined || match.priority > priorities[field])) {
+mapping[field] = index;
+priorities[field] = match.priority;
+}
+});
+if (!Object.keys(mapping).length) {
+errors.push({
+row: 'Заголовок',
+field: 'Атрибуты',
+message: 'Не найдены поддерживаемые колонки'
+});
+}
+Object.defineProperty(mapping, '__headers', {
+value: headers.slice(),
+enumerable: false
+});
+return { mapping, errors };
+}
+function validateCsvRow(row, mapping, rowNumber) {
+const device = REQUIRED_FIELDS.reduce((acc, field) => {
+acc[field] = '';
+return acc;
+}, {});
+OPTIONAL_FIELDS.forEach(field => {
+device[field] = '';
+});
+const errors = [];
+Object.keys(mapping).forEach(field => {
+const value = String(row[mapping[field]] || '').trim();
+device[field] = value;
+});
+const modelHeader = mapping.__headers && mapping.model !== undefined ? mapping.__headers[mapping.model] : '';
+if (device.model && isHierarchicalModelDisplayName(modelHeader)) {
+const split = splitHierarchicalModelDisplay(device.model);
+if (split) {
+if (!device.type) device.type = split.type;
+device.model = split.model;
+}
+}
+if (!REQUIRED_FIELDS.some(field => device[field]) && !device.lookupKey) {
+errors.push({
+row: rowNumber,
+field: 'Данные',
+message: 'Строка не содержит поддерживаемых атрибутов'
+});
+}
+return { device, errors };
+}
+function isBlankRow(row) {
+return !row || row.every(value => !String(value || '').trim());
+}
+function validateDeviceRequired(device, rowLabel) {
+return REQUIRED_FIELDS
+.filter(field => !String(device[field] || '').trim())
+.map(field => ({
+row: rowLabel,
+field: FIELD_LABELS[field],
+message: 'Поле не может быть пустым'
+}));
+}
+function getDeviceValueLengths(device) {
+return REQUIRED_FIELDS.reduce((acc, field) => {
+acc[field] = String(device[field] || '').length;
+return acc;
+}, {});
+}
+function deviceNeedsResolve(device) {
+const hasKey = String(device.inv || '').trim() || String(device.sn || '').trim() || String(device.lookupKey || '').trim();
+const hasMissing = REQUIRED_FIELDS.some(field => !String(device[field] || '').trim());
+return Boolean(hasKey && hasMissing);
+}
+function localRequiredErrors(devices) {
+const errors = [];
+devices.forEach((device, index) => {
+if (!String(device.inv || '').trim() && !String(device.sn || '').trim() && !String(device.lookupKey || '').trim() && REQUIRED_FIELDS.some(field => !String(device[field] || '').trim())) {
+errors.push({
+row: index + 1,
+field: 'Ключ поиска',
+message: 'Для дозапроса из CMDBuild нужен Инв. номер или SN'
+});
+}
+errors.push(...validateDeviceRequired(device, index + 1));
+});
+return errors;
+}
+async function applyResolvedDevices(drafts, options) {
+const replace = options && options.replace !== false;
+const sourceName = options && options.sourceName ? options.sourceName : 'Ввод';
+const baseErrors = options && Array.isArray(options.baseErrors) ? options.baseErrors : [];
+const operationRevision = options && Number.isInteger(options.revision) ? options.revision : bumpDeviceStateRevision();
+const diagnosticContext = options && options.diagnosticContext ? options.diagnosticContext : {};
+let devices = drafts.map(normalizeDevice);
+let errors = baseErrors.slice();
+resetGeneratedLabels();
+if (devices.length && !errors.length && devices.some(deviceNeedsResolve)) {
+setResolving(true, 'Обогащение: запрос к CMDBuild', 'warn');
+diag('Basic', 'resolve_started', {
+inputCount: devices.length,
+missingFields: localRequiredErrors(devices).map(error => error.field)
+});
+try {
+const resolved = await resolveDevicesThroughBackend(devices, sourceName, diagnosticContext);
+if (!isCurrentDeviceStateRevision(operationRevision)) return;
+devices = resolved.devices.map(normalizeDevice);
+errors = errors.concat(resolved.errors || []);
+const catalogDiagnostic = resolved.meta && resolved.meta.diagnosticSummary && resolved.meta.diagnosticSummary.catalog
+? resolved.meta.diagnosticSummary.catalog
+: {};
+const limitDiagnostic = resolved.meta && resolved.meta.diagnosticSummary && resolved.meta.diagnosticSummary.limit
+? resolved.meta.diagnosticSummary.limit
+: {};
+diag('Basic', 'resolve_request_id', {
+requestId: resolved.requestId,
+source: getDiagnosticSourceType(sourceName)
+});
+diag('Basic', 'resolve_finished', {
+requestId: resolved.requestId,
+outputCount: devices.length,
+errorCount: errors.length,
+cmdbuildRestCalls: resolved.meta && resolved.meta.cmdbuildRestCalls,
+rootFound: catalogDiagnostic.rootFound,
+rootFilteredClasses: catalogDiagnostic.rootFilteredClasses,
+searchableClasses: catalogDiagnostic.searchableClasses,
+searchClasses: catalogDiagnostic.searchClasses,
+truncatedByMaxClasses: catalogDiagnostic.truncatedByMaxClasses,
+truncatedByMaxSearchClasses: catalogDiagnostic.truncatedByMaxSearchClasses,
+noSearchableReason: catalogDiagnostic.noSearchableReason,
+limitExceeded: limitDiagnostic.exceeded,
+limitName: limitDiagnostic.limitName,
+limit: limitDiagnostic.limit,
+restCalls: limitDiagnostic.restCalls
+});
+setResolving(false, buildResolveStatusText(`Обогащение: ${devices.length} строк`, resolved.requestId), errors.length ? 'warn' : 'ok');
+} catch (error) {
+if (!isCurrentDeviceStateRevision(operationRevision)) return;
+errors.push({
+row: sourceName,
+field: 'CMDBuild',
+message: `Не удалось дозапросить данные: ${error.message}`
+});
+errors.push(...localRequiredErrors(devices));
+diag('Basic', 'resolve_failed', {
+requestId: error.requestId,
+reasonCode: 'resolve_failed',
+missingFields: localRequiredErrors(devices).map(item => item.field)
+});
+setResolving(false, buildResolveStatusText('Обогащение: недоступно', error.requestId), 'error');
+}
+} else {
+errors.push(...localRequiredErrors(devices));
+if (errors.length) {
+diag('Basic', 'local_validation_failed', {
+errorCount: errors.length,
+missingFields: errors.map(error => error.field)
+});
+}
+setResolving(false, devices.length ? `Обогащение: ${devices.length} строк` : 'Обогащение: ожидание данных', errors.length ? 'warn' : 'ok');
+}
+if (!isCurrentDeviceStateRevision(operationRevision)) return;
+if (replace) deviceList = devices;
+else deviceList = deviceList.concat(devices);
+updateDeviceList();
+document.getElementById('devicePreviewSection').open = false;
+setValidationErrors(errors);
+}
+function normalizeDevice(device) {
+const result = {};
+REQUIRED_FIELDS.forEach(field => {
+result[field] = String(device && device[field] !== undefined && device[field] !== null ? device[field] : '').trim();
+});
+const lookupKey = String(device && device.lookupKey !== undefined && device.lookupKey !== null ? device.lookupKey : '').trim();
+if (lookupKey) result.lookupKey = lookupKey;
+return result;
+}
+async function resolveDevicesThroughBackend(devices, sourceName, diagnosticContext) {
+const token = await getCsrfToken();
+const diagnosticMode = getDebugLevel();
+const headers = {
+'Content-Type': 'application/json',
+'X-CMDB2Label-CSRF': token
+};
+if (diagnosticMode) headers['X-CMDB2Label-Diagnostic'] = diagnosticMode;
+const response = await fetch(`${API_BASE}/resolve`, {
+method: 'POST',
+credentials: 'same-origin',
+headers,
+body: JSON.stringify({
+source: sourceName,
+devices,
+diagnosticContext: diagnosticMode ? diagnosticContext || {} : undefined
+})
+});
+const requestId = response.headers.get('x-request-id') || '';
+const payload = await response.json().catch(() => null);
+if (!payload) {
+const error = new Error(`HTTP ${response.status}`);
+error.requestId = requestId;
+throw error;
+}
+if (!response.ok && response.status !== 422) {
+const error = new Error(payload.message || `HTTP ${response.status}`);
+error.requestId = requestId;
+throw error;
+}
+payload.requestId = requestId;
+return payload;
+}
+function buildResolveStatusText(text, requestId) {
+return requestId ? `${text}; requestId ${requestId}` : text;
+}
+async function getCsrfToken() {
+if (csrfToken) return csrfToken;
+const response = await fetch(`${API_BASE}/csrf`, {
+method: 'GET',
+credentials: 'same-origin',
+headers: { 'Accept': 'application/json' }
+});
+const payload = await response.json().catch(() => null);
+if (!response.ok || !payload || !payload.token) {
+throw new Error(payload && payload.message ? payload.message : `HTTP ${response.status}`);
+}
+csrfToken = payload.token;
+return csrfToken;
+}
+async function checkBackendSession() {
+const status = document.getElementById('sessionStatus');
+if (!status) return;
+try {
+const response = await fetch(`${API_BASE}/session`, {
+method: 'GET',
+credentials: 'same-origin',
+headers: { 'Accept': 'application/json' }
+});
+const payload = await response.json().catch(() => null);
+if (response.ok && payload && payload.ok) {
+status.textContent = 'CMDBuild: сессия активна';
+status.className = 'status-pill ok';
+return;
+}
+status.textContent = 'CMDBuild: нужна сессия';
+status.className = 'status-pill warn';
+} catch (error) {
+status.textContent = 'CMDBuild: offline/static режим';
+status.className = 'status-pill warn';
+}
+}
+function setResolving(active, text, level) {
+resolving = active;
+const status = document.getElementById('resolveStatus');
+if (status) {
+status.textContent = text;
+status.className = `status-pill ${level || ''}`.trim();
+}
+updateActionState();
+}
+function parseManualDevice(text) {
+const lines = stripBom(text || '').split(/\r?\n/).map(line => line.trim());
+const device = REQUIRED_FIELDS.reduce((acc, field) => {
+acc[field] = '';
+return acc;
+}, {});
+const priorities = REQUIRED_FIELDS.reduce((acc, field) => {
+acc[field] = 0;
+return acc;
+}, {});
+const errors = [];
+for (let index = 0; index < lines.length; index++) {
+const line = lines[index];
+if (!line) continue;
+const separator = line.indexOf(':');
+let name;
+let value;
+let consumeNextLine = false;
+if (separator > 0) {
+name = line.slice(0, separator).trim();
+value = line.slice(separator + 1).trim();
+} else {
+name = line;
+const match = getAliasMatch(name);
+if (!match) continue;
+const nextLine = lines[index + 1] === undefined ? '' : lines[index + 1].trim();
+if (nextLine && getAliasMatch(nextLine)) {
+value = '';
+} else {
+value = nextLine;
+consumeNextLine = index + 1 < lines.length;
+}
+}
+const match = getAliasMatch(name);
+const field = match && match.field;
+const clean = String(value || '').trim();
+if (field === 'model' && clean && isHierarchicalModelDisplayName(name)) {
+const split = splitHierarchicalModelDisplay(clean);
+if (split) {
+if (!device.type || 90 > priorities.type) {
+device.type = split.type;
+priorities.type = 90;
+}
+if (!device.model || match.priority > priorities.model) {
+device.model = split.model;
+priorities.model = match.priority;
+}
+if (consumeNextLine) index++;
+continue;
+}
+}
+if (field && clean && (!device[field] || match.priority > priorities[field])) {
+device[field] = clean;
+priorities[field] = match.priority;
+}
+if (consumeNextLine) index++;
+}
+if (!REQUIRED_FIELDS.some(field => device[field])) {
+errors.push({
+row: 'Свободный ввод',
+field: 'Атрибуты',
+message: 'Не найдены поддерживаемые атрибуты'
+});
+}
+return { device, errors };
+}
+async function addManualDevice() {
+const input = document.getElementById('manualInput');
+const parsed = parseManualDevice(input.value);
+if (parsed.errors.length) {
+setValidationErrors(parsed.errors);
+return;
+}
+await applyResolvedDevices([parsed.device], {
+replace: false,
+sourceName: 'Свободный ввод'
+});
+input.value = '';
+}
+function setValidationErrors(errors) {
+validationErrors = errors;
+renderValidationErrors();
+updateActionState();
+}
+function clearValidationErrors() {
+setValidationErrors([]);
+}
+function clearDiagnosticMessages() {
+diagnosticMessages = [];
+renderValidationErrors();
+}
+function renderValidationErrors() {
+const summary = document.getElementById('validationSummary');
+const title = document.getElementById('validationSummaryTitle');
+const list = document.getElementById('validationErrors');
+list.innerHTML = '';
+if (!validationErrors.length && !diagnosticMessages.length) {
+summary.classList.remove('show');
+summary.classList.remove('diagnostic-only');
+return;
+}
+const diagnosticOnly = !validationErrors.length && diagnosticMessages.length > 0;
+if (title) title.textContent = diagnosticOnly ? 'Диагностика текущей сессии:' : '⚠️ Обнаружены ошибки в данных:';
+summary.classList.toggle('diagnostic-only', diagnosticOnly);
+validationErrors.forEach(error => {
+const li = document.createElement('li');
+const rowLabel = typeof error.row === 'number' ? `Строка ${error.row}` : error.row;
+li.textContent = `${rowLabel}: ${error.field} - ${error.message}`;
+list.appendChild(li);
+});
+diagnosticMessages.forEach(message => {
+const li = document.createElement('li');
+li.textContent = `Диагностика ${message.level}: ${message.text}`;
+list.appendChild(li);
+});
+summary.classList.add('show');
+}
+function updateActionState() {
+const canGenerate = deviceList.length > 0 && validationErrors.length === 0 && !resolving;
+const btnGenerate = document.getElementById('btnGenerate');
+const btnPrint = document.getElementById('btnPrint');
+btnGenerate.disabled = !canGenerate;
+if (validationErrors.length || resolving) btnPrint.disabled = true;
+}
+function validateField(fieldId) {
+const field = document.getElementById(fieldId);
+if (!field) return true;
+const errorEl = document.getElementById(fieldId + 'Error');
+const value = field.value.trim();
+if (!value) {
+field.classList.add('error');
+field.classList.remove('valid');
+if (errorEl) errorEl.textContent = 'Поле не может быть пустым';
+return false;
+}
+if (field.value !== value) {
+field.classList.add('error');
+field.classList.remove('valid');
+if (errorEl) errorEl.textContent = 'Поле не должно содержать пробелы по краям';
+return false;
+}
+field.classList.remove('error');
+field.classList.add('valid');
+if (errorEl) errorEl.textContent = '';
+return true;
+}
+function updateLastDeviceFields(device) {
+REQUIRED_FIELDS.forEach(field => {
+const input = document.getElementById(field);
+if (!input) return;
+input.value = device[field] || '';
+validateField(field);
+});
+}
+function clearFieldStates() {
+REQUIRED_FIELDS.forEach(field => {
+const input = document.getElementById(field);
+const errorEl = document.getElementById(field + 'Error');
+if (!input) return;
+input.classList.remove('error', 'valid');
+if (errorEl) errorEl.textContent = '';
+});
+}
+function updateDeviceList() {
+const tbody = document.getElementById('deviceListBody');
+tbody.innerHTML = '';
+if (deviceList.length === 0) {
+updateDevicePreviewState();
+updateActionState();
+return;
+}
+deviceList.forEach((device, index) => {
+const tr = document.createElement('tr');
+appendCell(tr, String(index + 1));
+appendCell(tr, device.inv);
+appendCell(tr, device.type);
+appendCell(tr, device.model);
+appendCell(tr, device.sn);
+const actionCell = document.createElement('td');
+const button = document.createElement('button');
+button.type = 'button';
+button.className = 'remove-btn';
+button.textContent = 'Удалить';
+button.addEventListener('click', () => removeDevice(index));
+actionCell.appendChild(button);
+tr.appendChild(actionCell);
+tbody.appendChild(tr);
+});
+updateDevicePreviewState();
+updateActionState();
+}
+function updateDevicePreviewState() {
+document.getElementById('devicePreviewCount').textContent = formatCount(deviceList.length, 'строка', 'строки', 'строк');
+}
+function updateLabelPreviewState() {
+const count = document.getElementById('sheet').children.length;
+document.getElementById('labelPreviewCount').textContent = `${count} шт.`;
+}
+function formatCount(count, one, few, many) {
+const mod10 = count % 10;
+const mod100 = count % 100;
+if (mod10 === 1 && mod100 !== 11) return `${count} ${one}`;
+if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} ${few}`;
+return `${count} ${many}`;
+}
+function appendCell(row, value) {
+const cell = document.createElement('td');
+cell.textContent = value || '';
+row.appendChild(cell);
+}
+function removeDevice(index) {
+deviceList.splice(index, 1);
+resetGeneratedLabels();
+updateDeviceList();
+if (!deviceList.length) document.getElementById('btnPrint').style.display = 'none';
+}
+async function generate() {
+const csvInput = document.getElementById('csvInput');
+const csvText = stripBom(csvInput.value || '');
+if (csvText.trim() && csvText !== lastImportedCsvText) {
+await importCsvFromTextareaNow('CSV перед генерацией');
+}
+resetGeneratedLabels();
+if (!deviceList.length) {
+alert('Добавьте устройства!');
+return;
+}
+if (validationErrors.length) {
+alert('Исправьте ошибки в данных перед генерацией.');
+return;
+}
+const requiredErrors = [];
+deviceList.forEach((device, index) => {
+requiredErrors.push(...validateDeviceRequired(device, index + 1));
+});
+if (requiredErrors.length) {
+setValidationErrors(requiredErrors);
+return;
+}
+const qrUris = [];
+const qrErrors = [];
+deviceList.forEach((device, index) => {
+try {
+qrUris[index] = createQrSvgDataUri(device.inv);
+} catch (err) {
+qrErrors.push({
+row: index + 1,
+field: FIELD_LABELS.inv,
+message: err.message
+});
+}
+});
+if (qrErrors.length) {
+setValidationErrors(qrErrors);
+diag('Basic', 'qr_generation_failed', { errorRows: qrErrors.length });
+return;
+}
+const sheet = document.getElementById('sheet');
+qrImagesLoaded = 0;
+totalQrImages = deviceList.length;
+document.getElementById('loadingMsg').textContent = 'Генерация QR-кодов...';
+document.getElementById('loadingMsg').style.display = 'block';
+document.getElementById('btnPrint').style.display = 'inline-block';
+document.getElementById('btnPrint').disabled = true;
+document.getElementById('btnPrint').innerText = `⏳ QR (0/${totalQrImages})`;
+deviceList.forEach((device, index) => createLabel(sheet, device, qrUris[index]));
+updateLabelPreviewState();
+document.getElementById('labelPreviewSection').open = false;
+diag('Basic', 'labels_generated', { count: deviceList.length });
+}
+function createLabel(container, device, qrUri) {
+const label = document.createElement('div');
+label.className = 'label';
+const header = document.createElement('div');
+header.className = 'lbl-header';
+header.textContent = device.model;
+const body = document.createElement('div');
+body.className = 'lbl-body';
+const qr = document.createElement('div');
+qr.className = 'lbl-qr';
+const img = document.createElement('img');
+img.width = 116;
+img.height = 116;
+img.alt = `QR ${device.inv}`;
+img.onload = onQrLoad;
+img.onerror = () => onQrError(img);
+img.src = qrUri;
+qr.appendChild(img);
+const info = document.createElement('div');
+info.className = 'lbl-info';
+const type = document.createElement('div');
+const typeStrong = document.createElement('b');
+typeStrong.textContent = device.type;
+type.appendChild(typeStrong);
+const sn = document.createElement('div');
+sn.textContent = `SN: ${device.sn}`;
+info.appendChild(type);
+info.appendChild(sn);
+const footer = document.createElement('div');
+footer.className = 'lbl-footer';
+footer.textContent = `Инв.Н:${device.inv}`;
+body.appendChild(qr);
+body.appendChild(info);
+label.appendChild(header);
+label.appendChild(body);
+label.appendChild(footer);
+container.appendChild(label);
+}
+function onQrLoad() {
+qrImagesLoaded++;
+document.getElementById('btnPrint').innerText = `🖨️ Печать (${qrImagesLoaded}/${totalQrImages})`;
+if (qrImagesLoaded >= totalQrImages) {
+document.getElementById('loadingMsg').style.display = 'none';
+document.getElementById('btnPrint').disabled = false;
+document.getElementById('btnPrint').innerText = '🖨️ Печать';
+}
+}
+function onQrError(img) {
+img.onerror = null;
+img.onload = onQrLoad;
+const fallback = '<svg xmlns="http://www.w3.org/2000/svg" width="116" height="116"><rect fill="#f00" width="116" height="116"/><text x="50%" y="50%" fill="#fff" text-anchor="middle" dy=".3em">QR error</text></svg>';
+img.src = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(fallback);
+}
+function doPrint() {
+if (!document.getElementById('sheet').children.length || validationErrors.length) return;
+setTimeout(() => window.print(), 300);
+}
+function clearAll() {
+clearTimeout(csvImportTimer);
+bumpDeviceStateRevision();
+document.querySelectorAll('input, textarea').forEach(el => {
+if (el.type !== 'file') el.value = '';
+});
+document.getElementById('csvFile').value = '';
+document.getElementById('delimiterSelect').value = 'auto';
+document.getElementById('devicePreviewSection').open = false;
+document.getElementById('labelPreviewSection').open = false;
+deviceList = [];
+lastImportedCsvText = '';
+csrfToken = '';
+setResolving(false, 'Обогащение: ожидание данных', '');
+clearFieldStates();
+clearValidationErrors();
+clearDiagnosticMessages();
+resetGeneratedLabels();
+updateDeviceList();
+qrImagesLoaded = 0;
+totalQrImages = 0;
+}
+function resetGeneratedLabels() {
+document.getElementById('sheet').innerHTML = '';
+document.getElementById('btnPrint').style.display = 'none';
+document.getElementById('btnPrint').disabled = true;
+document.getElementById('loadingMsg').style.display = 'none';
+qrImagesLoaded = 0;
+totalQrImages = 0;
+updateLabelPreviewState();
+}
+function diag(level, eventName, details) {
+const debugLevel = getDebugLevel();
+if (!debugLevel) return;
+if (debugLevel === 'Basic' && level !== 'Basic') return;
+const safeDetails = sanitizeDiagnosticDetails(details || {});
+console.info('[cmdb2label]', eventName, safeDetails);
+diagnosticMessages.push({
+level,
+text: formatDiagnosticMessage(eventName, safeDetails)
+});
+if (diagnosticMessages.length > MAX_DIAGNOSTIC_MESSAGES) {
+diagnosticMessages = diagnosticMessages.slice(-MAX_DIAGNOSTIC_MESSAGES);
+}
+renderValidationErrors();
+}
+function getDebugLevel() {
+const value = sessionStorage.getItem('cmdb2labelDebug');
+return value === 'Basic' || value === 'Verbose' ? value : '';
+}
+function sanitizeDiagnosticDetails(details) {
+const allowed = new Set([
+'cmdbuildRestCalls',
+'delimiter',
+'errorCount',
+'errorRows',
+'fields',
+'headerMapping',
+'inputCount',
+'limit',
+'limitExceeded',
+'limitName',
+'missingFields',
+'mode',
+'noSearchableReason',
+'outputCount',
+'reasonCode',
+'requestId',
+'rootFilteredClasses',
+'rootFound',
+'row',
+'rowCount',
+'rows',
+'restCalls',
+'searchableClasses',
+'searchClasses',
+'singleColumnMode',
+'truncatedByMaxClasses',
+'truncatedByMaxSearchClasses',
+'validDeviceCount',
+'validRows',
+'valueLengths'
+]);
+const result = {};
+Object.entries(details || {}).forEach(([key, value]) => {
+if (!allowed.has(key)) return;
+result[key] = sanitizeDiagnosticValue(value);
+});
+return result;
+}
+function sanitizeDiagnosticValue(value) {
+if (value === null || value === undefined || value === '') return '';
+if (typeof value === 'number') return Number.isFinite(value) ? value : '';
+if (typeof value === 'boolean') return value;
+if (Array.isArray(value)) {
+return value.slice(0, 16).map(item => sanitizeDiagnosticValue(item)).filter(item => item !== '');
+}
+if (typeof value === 'object') {
+const entries = Object.entries(value).slice(0, 16).map(([key, item]) => [
+sanitizeDiagnosticText(key, 40),
+sanitizeDiagnosticText(item, 80)
+]).filter(([key]) => key);
+return Object.fromEntries(entries);
+}
+return sanitizeDiagnosticText(value, 120);
+}
+function sanitizeDiagnosticText(value, maxLength) {
+return String(value || '')
+.replace(/[\r\n<>]/g, '')
+.trim()
+.slice(0, maxLength);
+}
+function formatDiagnosticMessage(eventName, details) {
+const parts = Object.entries(details || {})
+.filter(([, value]) => value !== '' && !(Array.isArray(value) && !value.length))
+.map(([key, value]) => `${key}=${formatDiagnosticValue(value)}`);
+return parts.length ? `${eventName}: ${parts.join('; ')}` : eventName;
+}
+function formatDiagnosticValue(value) {
+if (Array.isArray(value)) return value.join(',');
+if (value && typeof value === 'object') {
+return Object.entries(value).map(([key, item]) => `${key}->${item}`).join(',');
+}
+return String(value);
+}
+function createQrSvgDataUri(text) {
+const qr = makeQrCode(String(text || ''));
+const quietZone = 4;
+const dimension = qr.size + quietZone * 2;
+let path = '';
+for (let y = 0; y < qr.size; y++) {
+for (let x = 0; x < qr.size; x++) {
+if (qr.modules[y][x]) path += `M${x + quietZone},${y + quietZone}h1v1h-1z`;
+}
+}
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dimension} ${dimension}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="${path}"/></svg>`;
+return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+}
+function makeQrCode(text) {
+const bytes = encodeUtf8(text);
+if (!bytes.length) throw new Error('QR payload пустой');
+const spec = chooseQrVersion(bytes.length);
+const dataCodewords = buildQrDataCodewords(bytes, spec);
+const allCodewords = addErrorCorrectionAndInterleave(dataCodewords, spec);
+const base = createQrMatrix(spec);
+drawFunctionPatterns(base, spec);
+drawFormatBits(base, 0);
+drawCodewords(base, allCodewords);
+const baseModules = cloneMatrix(base.modules);
+let bestModules = null;
+let bestPenalty = Infinity;
+for (let mask = 0; mask < 8; mask++) {
+const candidate = {
+size: base.size,
+modules: cloneMatrix(baseModules),
+isFunction: base.isFunction
+};
+applyMask(candidate, mask);
+drawFormatBits(candidate, mask);
+const penalty = getPenaltyScore(candidate.modules);
+if (penalty < bestPenalty) {
+bestPenalty = penalty;
+bestModules = candidate.modules;
+}
+}
+return { size: spec.size, modules: bestModules };
+}
+function encodeUtf8(text) {
+if (typeof TextEncoder !== 'undefined') return Array.from(new TextEncoder().encode(text));
+const encoded = unescape(encodeURIComponent(text));
+return Array.from(encoded, ch => ch.charCodeAt(0));
+}
+function chooseQrVersion(byteLength) {
+const payloadBits = 4 + 8 + 4 + 8 + byteLength * 8;
+const spec = QR_VERSION_SPECS.find(candidate => payloadBits <= candidate.dataCodewords * 8);
+if (!spec) throw new Error('QR payload слишком длинный для локального генератора');
+return spec;
+}
+function buildQrDataCodewords(bytes, spec) {
+const bits = new BitBuffer();
+bits.appendBits(0b0111, 4);
+bits.appendBits(26, 8); // ECI assignment 26: UTF-8
+bits.appendBits(0b0100, 4);
+bits.appendBits(bytes.length, 8);
+bytes.forEach(byte => bits.appendBits(byte, 8));
+const capacity = spec.dataCodewords * 8;
+if (bits.length > capacity) throw new Error('QR payload не помещается в выбранную версию');
+bits.appendBits(0, Math.min(4, capacity - bits.length));
+while (bits.length % 8 !== 0) bits.appendBits(0, 1);
+const data = [];
+for (let i = 0; i < bits.length; i += 8) {
+let codeword = 0;
+for (let j = 0; j < 8; j++) codeword = (codeword << 1) | bits.bits[i + j];
+data.push(codeword);
+}
+for (let pad = 0xEC; data.length < spec.dataCodewords; pad = pad === 0xEC ? 0x11 : 0xEC) {
+data.push(pad);
+}
+return data;
+}
+function BitBuffer() {
+this.bits = [];
+}
+Object.defineProperty(BitBuffer.prototype, 'length', {
+get: function() {
+return this.bits.length;
+}
+});
+BitBuffer.prototype.appendBits = function(value, length) {
+for (let i = length - 1; i >= 0; i--) this.bits.push((value >>> i) & 1);
+};
 function addErrorCorrectionAndInterleave(data, spec) {
-    const divisor = getReedSolomonDivisor(spec.ecCodewords);
-    const blocks = [];
-    let offset = 0;
-
-    spec.blocks.forEach(blockSize => {
-        const blockData = data.slice(offset, offset + blockSize);
-        offset += blockSize;
-        blocks.push({
-            data: blockData,
-            ecc: reedSolomonComputeRemainder(blockData, divisor)
-        });
-    });
-
-    const result = [];
-    const maxDataLength = Math.max(...blocks.map(block => block.data.length));
-    for (let i = 0; i < maxDataLength; i++) {
-        blocks.forEach(block => {
-            if (i < block.data.length) result.push(block.data[i]);
-        });
-    }
-    for (let i = 0; i < spec.ecCodewords; i++) {
-        blocks.forEach(block => result.push(block.ecc[i]));
-    }
-    return result;
+const divisor = getReedSolomonDivisor(spec.ecCodewords);
+const blocks = [];
+let offset = 0;
+spec.blocks.forEach(blockSize => {
+const blockData = data.slice(offset, offset + blockSize);
+offset += blockSize;
+blocks.push({
+data: blockData,
+ecc: reedSolomonComputeRemainder(blockData, divisor)
+});
+});
+const result = [];
+const maxDataLength = Math.max(...blocks.map(block => block.data.length));
+for (let i = 0; i < maxDataLength; i++) {
+blocks.forEach(block => {
+if (i < block.data.length) result.push(block.data[i]);
+});
 }
-
+for (let i = 0; i < spec.ecCodewords; i++) {
+blocks.forEach(block => result.push(block.ecc[i]));
+}
+return result;
+}
 function initializeGaloisField() {
-    let value = 1;
-    for (let i = 0; i < 255; i++) {
-        GF_EXP[i] = value;
-        GF_LOG[value] = i;
-        value <<= 1;
-        if (value & 0x100) value ^= 0x11D;
-    }
-    for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+let value = 1;
+for (let i = 0; i < 255; i++) {
+GF_EXP[i] = value;
+GF_LOG[value] = i;
+value <<= 1;
+if (value & 0x100) value ^= 0x11D;
 }
-
+for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+}
 function gfMultiply(x, y) {
-    if (x === 0 || y === 0) return 0;
-    return GF_EXP[GF_LOG[x] + GF_LOG[y]];
+if (x === 0 || y === 0) return 0;
+return GF_EXP[GF_LOG[x] + GF_LOG[y]];
 }
-
 function getReedSolomonDivisor(degree) {
-    if (RS_DIVISOR_CACHE[degree]) return RS_DIVISOR_CACHE[degree];
-
-    const result = Array(degree).fill(0);
-    result[degree - 1] = 1;
-    let root = 1;
-    for (let i = 0; i < degree; i++) {
-        for (let j = 0; j < result.length; j++) {
-            result[j] = gfMultiply(result[j], root);
-            if (j + 1 < result.length) result[j] ^= result[j + 1];
-        }
-        root = gfMultiply(root, 0x02);
-    }
-
-    RS_DIVISOR_CACHE[degree] = result;
-    return result;
+if (RS_DIVISOR_CACHE[degree]) return RS_DIVISOR_CACHE[degree];
+const result = Array(degree).fill(0);
+result[degree - 1] = 1;
+let root = 1;
+for (let i = 0; i < degree; i++) {
+for (let j = 0; j < result.length; j++) {
+result[j] = gfMultiply(result[j], root);
+if (j + 1 < result.length) result[j] ^= result[j + 1];
 }
-
+root = gfMultiply(root, 0x02);
+}
+RS_DIVISOR_CACHE[degree] = result;
+return result;
+}
 function reedSolomonComputeRemainder(data, divisor) {
-    const result = Array(divisor.length).fill(0);
-    data.forEach(byte => {
-        const factor = byte ^ result.shift();
-        result.push(0);
-        divisor.forEach((coefficient, index) => {
-            result[index] ^= gfMultiply(coefficient, factor);
-        });
-    });
-    return result;
+const result = Array(divisor.length).fill(0);
+data.forEach(byte => {
+const factor = byte ^ result.shift();
+result.push(0);
+divisor.forEach((coefficient, index) => {
+result[index] ^= gfMultiply(coefficient, factor);
+});
+});
+return result;
 }
-
 function createQrMatrix(spec) {
-    return {
-        size: spec.size,
-        modules: Array.from({ length: spec.size }, () => Array(spec.size).fill(false)),
-        isFunction: Array.from({ length: spec.size }, () => Array(spec.size).fill(false))
-    };
+return {
+size: spec.size,
+modules: Array.from({ length: spec.size }, () => Array(spec.size).fill(false)),
+isFunction: Array.from({ length: spec.size }, () => Array(spec.size).fill(false))
+};
 }
-
 function drawFunctionPatterns(ctx, spec) {
-    drawFinderPattern(ctx, 3, 3);
-    drawFinderPattern(ctx, ctx.size - 4, 3);
-    drawFinderPattern(ctx, 3, ctx.size - 4);
-
-    for (let i = 0; i < ctx.size; i++) {
-        if (!ctx.isFunction[6][i]) setFunctionModule(ctx, i, 6, i % 2 === 0);
-        if (!ctx.isFunction[i][6]) setFunctionModule(ctx, 6, i, i % 2 === 0);
-    }
-
-    spec.alignment.forEach(x => {
-        spec.alignment.forEach(y => {
-            if (!ctx.isFunction[y][x]) drawAlignmentPattern(ctx, x, y);
-        });
-    });
-
-    drawVersionBits(ctx, spec.version);
+drawFinderPattern(ctx, 3, 3);
+drawFinderPattern(ctx, ctx.size - 4, 3);
+drawFinderPattern(ctx, 3, ctx.size - 4);
+for (let i = 0; i < ctx.size; i++) {
+if (!ctx.isFunction[6][i]) setFunctionModule(ctx, i, 6, i % 2 === 0);
+if (!ctx.isFunction[i][6]) setFunctionModule(ctx, 6, i, i % 2 === 0);
 }
-
+spec.alignment.forEach(x => {
+spec.alignment.forEach(y => {
+if (!ctx.isFunction[y][x]) drawAlignmentPattern(ctx, x, y);
+});
+});
+drawVersionBits(ctx, spec.version);
+}
 function drawFinderPattern(ctx, centerX, centerY) {
-    for (let dy = -4; dy <= 4; dy++) {
-        for (let dx = -4; dx <= 4; dx++) {
-            const x = centerX + dx;
-            const y = centerY + dy;
-            if (x < 0 || y < 0 || x >= ctx.size || y >= ctx.size) continue;
-            const distance = Math.max(Math.abs(dx), Math.abs(dy));
-            setFunctionModule(ctx, x, y, distance !== 2 && distance !== 4);
-        }
-    }
+for (let dy = -4; dy <= 4; dy++) {
+for (let dx = -4; dx <= 4; dx++) {
+const x = centerX + dx;
+const y = centerY + dy;
+if (x < 0 || y < 0 || x >= ctx.size || y >= ctx.size) continue;
+const distance = Math.max(Math.abs(dx), Math.abs(dy));
+setFunctionModule(ctx, x, y, distance !== 2 && distance !== 4);
 }
-
+}
+}
 function drawAlignmentPattern(ctx, centerX, centerY) {
-    for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-            const distance = Math.max(Math.abs(dx), Math.abs(dy));
-            setFunctionModule(ctx, centerX + dx, centerY + dy, distance !== 1);
-        }
-    }
+for (let dy = -2; dy <= 2; dy++) {
+for (let dx = -2; dx <= 2; dx++) {
+const distance = Math.max(Math.abs(dx), Math.abs(dy));
+setFunctionModule(ctx, centerX + dx, centerY + dy, distance !== 1);
 }
-
+}
+}
 function drawFormatBits(ctx, mask) {
-    const formatBits = getFormatBits(mask);
-    for (let i = 0; i <= 5; i++) setFunctionModule(ctx, 8, i, getBit(formatBits, i));
-    setFunctionModule(ctx, 8, 7, getBit(formatBits, 6));
-    setFunctionModule(ctx, 8, 8, getBit(formatBits, 7));
-    setFunctionModule(ctx, 7, 8, getBit(formatBits, 8));
-    for (let i = 9; i < 15; i++) setFunctionModule(ctx, 14 - i, 8, getBit(formatBits, i));
-
-    for (let i = 0; i < 8; i++) setFunctionModule(ctx, ctx.size - 1 - i, 8, getBit(formatBits, i));
-    for (let i = 8; i < 15; i++) setFunctionModule(ctx, 8, ctx.size - 15 + i, getBit(formatBits, i));
-    setFunctionModule(ctx, 8, ctx.size - 8, true);
+const formatBits = getFormatBits(mask);
+for (let i = 0; i <= 5; i++) setFunctionModule(ctx, 8, i, getBit(formatBits, i));
+setFunctionModule(ctx, 8, 7, getBit(formatBits, 6));
+setFunctionModule(ctx, 8, 8, getBit(formatBits, 7));
+setFunctionModule(ctx, 7, 8, getBit(formatBits, 8));
+for (let i = 9; i < 15; i++) setFunctionModule(ctx, 14 - i, 8, getBit(formatBits, i));
+for (let i = 0; i < 8; i++) setFunctionModule(ctx, ctx.size - 1 - i, 8, getBit(formatBits, i));
+for (let i = 8; i < 15; i++) setFunctionModule(ctx, 8, ctx.size - 15 + i, getBit(formatBits, i));
+setFunctionModule(ctx, 8, ctx.size - 8, true);
 }
-
 function drawVersionBits(ctx, version) {
-    if (version < 7) return;
-
-    let remainder = version;
-    for (let i = 0; i < 12; i++) remainder = (remainder << 1) ^ ((remainder >>> 11) * 0x1F25);
-    const bits = (version << 12) | remainder;
-
-    for (let i = 0; i < 18; i++) {
-        const bit = getBit(bits, i);
-        const x = ctx.size - 11 + (i % 3);
-        const y = Math.floor(i / 3);
-        setFunctionModule(ctx, x, y, bit);
-        setFunctionModule(ctx, y, x, bit);
-    }
+if (version < 7) return;
+let remainder = version;
+for (let i = 0; i < 12; i++) remainder = (remainder << 1) ^ ((remainder >>> 11) * 0x1F25);
+const bits = (version << 12) | remainder;
+for (let i = 0; i < 18; i++) {
+const bit = getBit(bits, i);
+const x = ctx.size - 11 + (i % 3);
+const y = Math.floor(i / 3);
+setFunctionModule(ctx, x, y, bit);
+setFunctionModule(ctx, y, x, bit);
 }
-
+}
 function getFormatBits(mask) {
-    const errorCorrectionLevelL = 1;
-    const data = (errorCorrectionLevelL << 3) | mask;
-    let remainder = data;
-    for (let i = 0; i < 10; i++) remainder = (remainder << 1) ^ ((remainder >>> 9) * 0x537);
-    return ((data << 10) | remainder) ^ 0x5412;
+const errorCorrectionLevelL = 1;
+const data = (errorCorrectionLevelL << 3) | mask;
+let remainder = data;
+for (let i = 0; i < 10; i++) remainder = (remainder << 1) ^ ((remainder >>> 9) * 0x537);
+return ((data << 10) | remainder) ^ 0x5412;
 }
-
 function setFunctionModule(ctx, x, y, dark) {
-    ctx.modules[y][x] = dark;
-    ctx.isFunction[y][x] = true;
+ctx.modules[y][x] = dark;
+ctx.isFunction[y][x] = true;
 }
-
 function drawCodewords(ctx, data) {
-    const bits = [];
-    data.forEach(byte => {
-        for (let i = 7; i >= 0; i--) bits.push(((byte >>> i) & 1) !== 0);
-    });
-
-    let bitIndex = 0;
-    for (let right = ctx.size - 1; right >= 1; right -= 2) {
-        if (right === 6) right = 5;
-        for (let vert = 0; vert < ctx.size; vert++) {
-            for (let j = 0; j < 2; j++) {
-                const x = right - j;
-                const upward = ((right + 1) & 2) === 0;
-                const y = upward ? ctx.size - 1 - vert : vert;
-                if (!ctx.isFunction[y][x]) {
-                    ctx.modules[y][x] = bitIndex < bits.length ? bits[bitIndex] : false;
-                    bitIndex++;
-                }
-            }
-        }
-    }
+const bits = [];
+data.forEach(byte => {
+for (let i = 7; i >= 0; i--) bits.push(((byte >>> i) & 1) !== 0);
+});
+let bitIndex = 0;
+for (let right = ctx.size - 1; right >= 1; right -= 2) {
+if (right === 6) right = 5;
+for (let vert = 0; vert < ctx.size; vert++) {
+for (let j = 0; j < 2; j++) {
+const x = right - j;
+const upward = ((right + 1) & 2) === 0;
+const y = upward ? ctx.size - 1 - vert : vert;
+if (!ctx.isFunction[y][x]) {
+ctx.modules[y][x] = bitIndex < bits.length ? bits[bitIndex] : false;
+bitIndex++;
 }
-
+}
+}
+}
+}
 function applyMask(ctx, mask) {
-    for (let y = 0; y < ctx.size; y++) {
-        for (let x = 0; x < ctx.size; x++) {
-            if (!ctx.isFunction[y][x] && getMaskBit(mask, x, y)) ctx.modules[y][x] = !ctx.modules[y][x];
-        }
-    }
+for (let y = 0; y < ctx.size; y++) {
+for (let x = 0; x < ctx.size; x++) {
+if (!ctx.isFunction[y][x] && getMaskBit(mask, x, y)) ctx.modules[y][x] = !ctx.modules[y][x];
 }
-
+}
+}
 function getMaskBit(mask, x, y) {
-    switch (mask) {
-        case 0: return (x + y) % 2 === 0;
-        case 1: return y % 2 === 0;
-        case 2: return x % 3 === 0;
-        case 3: return (x + y) % 3 === 0;
-        case 4: return (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0;
-        case 5: return ((x * y) % 2 + (x * y) % 3) === 0;
-        case 6: return (((x * y) % 2 + (x * y) % 3) % 2) === 0;
-        case 7: return (((x + y) % 2 + (x * y) % 3) % 2) === 0;
-        default: throw new Error('Unknown QR mask');
-    }
+switch (mask) {
+case 0: return (x + y) % 2 === 0;
+case 1: return y % 2 === 0;
+case 2: return x % 3 === 0;
+case 3: return (x + y) % 3 === 0;
+case 4: return (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0;
+case 5: return ((x * y) % 2 + (x * y) % 3) === 0;
+case 6: return (((x * y) % 2 + (x * y) % 3) % 2) === 0;
+case 7: return (((x + y) % 2 + (x * y) % 3) % 2) === 0;
+default: throw new Error('Unknown QR mask');
 }
-
+}
 function getPenaltyScore(modules) {
-    const size = modules.length;
-    let penalty = 0;
-    let darkCount = 0;
-
-    for (let y = 0; y < size; y++) {
-        penalty += getLinePenalty(modules[y]);
-        for (let x = 0; x < size; x++) if (modules[y][x]) darkCount++;
-    }
-
-    for (let x = 0; x < size; x++) {
-        const column = [];
-        for (let y = 0; y < size; y++) column.push(modules[y][x]);
-        penalty += getLinePenalty(column);
-    }
-
-    for (let y = 0; y < size - 1; y++) {
-        for (let x = 0; x < size - 1; x++) {
-            const color = modules[y][x];
-            if (color === modules[y][x + 1] && color === modules[y + 1][x] && color === modules[y + 1][x + 1]) {
-                penalty += 3;
-            }
-        }
-    }
-
-    const total = size * size;
-    const balancePenalty = Math.ceil(Math.abs(darkCount * 20 - total * 10) / total) - 1;
-    penalty += Math.max(0, balancePenalty) * 10;
-    return penalty;
+const size = modules.length;
+let penalty = 0;
+let darkCount = 0;
+for (let y = 0; y < size; y++) {
+penalty += getLinePenalty(modules[y]);
+for (let x = 0; x < size; x++) if (modules[y][x]) darkCount++;
 }
-
+for (let x = 0; x < size; x++) {
+const column = [];
+for (let y = 0; y < size; y++) column.push(modules[y][x]);
+penalty += getLinePenalty(column);
+}
+for (let y = 0; y < size - 1; y++) {
+for (let x = 0; x < size - 1; x++) {
+const color = modules[y][x];
+if (color === modules[y][x + 1] && color === modules[y + 1][x] && color === modules[y + 1][x + 1]) {
+penalty += 3;
+}
+}
+}
+const total = size * size;
+const balancePenalty = Math.ceil(Math.abs(darkCount * 20 - total * 10) / total) - 1;
+penalty += Math.max(0, balancePenalty) * 10;
+return penalty;
+}
 function getLinePenalty(line) {
-    let penalty = 0;
-    let runColor = line[0];
-    let runLength = 1;
-
-    for (let i = 1; i < line.length; i++) {
-        if (line[i] === runColor) {
-            runLength++;
-            if (runLength === 5) penalty += 3;
-            else if (runLength > 5) penalty++;
-        } else {
-            runColor = line[i];
-            runLength = 1;
-        }
-    }
-
-    for (let i = 0; i <= line.length - 11; i++) {
-        if (matchesPattern(line, i, [true, false, true, true, true, false, true, false, false, false, false]) ||
-            matchesPattern(line, i, [false, false, false, false, true, false, true, true, true, false, true])) {
-            penalty += 40;
-        }
-    }
-
-    return penalty;
+let penalty = 0;
+let runColor = line[0];
+let runLength = 1;
+for (let i = 1; i < line.length; i++) {
+if (line[i] === runColor) {
+runLength++;
+if (runLength === 5) penalty += 3;
+else if (runLength > 5) penalty++;
+} else {
+runColor = line[i];
+runLength = 1;
 }
-
+}
+for (let i = 0; i <= line.length - 11; i++) {
+if (matchesPattern(line, i, [true, false, true, true, true, false, true, false, false, false, false]) ||
+matchesPattern(line, i, [false, false, false, false, true, false, true, true, true, false, true])) {
+penalty += 40;
+}
+}
+return penalty;
+}
 function matchesPattern(line, offset, pattern) {
-    for (let i = 0; i < pattern.length; i++) {
-        if (line[offset + i] !== pattern[i]) return false;
-    }
-    return true;
+for (let i = 0; i < pattern.length; i++) {
+if (line[offset + i] !== pattern[i]) return false;
 }
-
+return true;
+}
 function cloneMatrix(matrix) {
-    return matrix.map(row => row.slice());
+return matrix.map(row => row.slice());
 }
-
 function getBit(value, index) {
-    return ((value >>> index) & 1) !== 0;
+return ((value >>> index) & 1) !== 0;
 }
+</script>
+<script>
+window.labelPage = {
+switchTab: function(tabId) {
+document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+const content = document.getElementById(tabId);
+if (content) content.classList.add('active');
+const activeBtn = document.querySelector('.tab-btn[data-section="' + tabId + '"]');
+if (activeBtn) activeBtn.classList.add('active');
+localStorage.setItem('cmdbLabelActiveTab', tabId);
+},
+init: function() {
+const savedTab = localStorage.getItem('cmdbLabelActiveTab') || 'generator';
+this.switchTab(document.getElementById(savedTab) ? savedTab : 'generator');
+}
+};
+window.labelPage.init();
 </script>
 </body>
 </html>
